@@ -1,8 +1,482 @@
-    if inp.KeyCode == Enum.KeyCode.Escape then
-        setVisible(not Frame.Visible)
-    elseif inp.KeyCode == Enum.KeyCode.ButtonB and isGamepad then
-        setVisible(not Frame.Visible)
+--[[ SpectreHub UI — standalone module ]]
+print("[SpectreUI] starting")
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local HS = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local CG = game:FindFirstChild("CoreGui") or LP:WaitForChild("PlayerGui")
+
+local ProtectGui = function() end
+do
+    local ok, v = pcall(function() return protectgui end)
+    if ok and type(v) == "function" then ProtectGui = v end
+end
+do
+    local ok, v = pcall(function()
+        if type(syn) == "table" then return syn.protect_gui end
+    end)
+    if ok and type(v) == "function" then ProtectGui = v end
+end
+
+local isTouch = UIS.TouchEnabled
+local isGamepad = UIS.GamepadEnabled
+local CONFIG_FILE = "SpectreHub_config.json"
+
+local Config = {
+    Aimbot = true, AlwaysAim = isTouch or isGamepad, AimPart = "Head",
+    AimPriority = "Crosshair", WallCheck = true, TeamCheck = true, AutoShoot = false,
+    AimbotFOV = 250, Smoothness = 100, AimbotShowFOV = true,
+    AimbotFOVColor = Color3.fromRGB(180,220,255), AimbotFOVOffset = Vector2.new(0,0),
+    FOVMoveable = true, AimbotFollowTarget = false, SilentFollowTarget = false,
+    SilentAim = true, SilentFOV = 180, SilentWallCheck = true, SilentTeamCheck = true,
+    SilentShowFOV = true, SilentFOVColor = Color3.fromRGB(255,180,100),
+    SilentFOVOffset = Vector2.new(0,0),
+    ESP = true, ESPName = true, ESPDistance = true, ESPHealth = true,
+    Chams = true, ChamsTransparency = 0.5, Warnings = true, ProximityDist = 50,
+    ESPColor = Color3.fromRGB(255,60,60), ChamsColor = Color3.fromRGB(255,60,60),
+    AllyColor = Color3.fromRGB(86,148,240), ShowAllies = false, ESPMaxDist = 250,
+    ModeStrict = true, Skeleton = false, SkeletonColor = Color3.fromRGB(255,255,255),
+    SkeletonThickness = 1, OffscreenArrows = false, ArrowColor = Color3.fromRGB(255,230,120),
+    LKL = false, LKLDuration = 4, LKLColor = Color3.fromRGB(255,200,60),
+    BulletTracers = true, TracerDuration = 1.5, BulletTracerColor = Color3.fromRGB(255,200,50),
+    SoundESP = true, SoundColor = Color3.fromRGB(100,255,255), SoundDuration = 3,
+    SoundThroughFog = true, Triggerbot = false, TriggerMode = "Hold", TriggerPart = "Head",
+    TriggerFOV = 12, TriggerDelayMin = 30, TriggerDelayMax = 120, TriggerTapCooldown = 150,
+    Fullbright = false, NoShadows = false, NoFog = false, NoTextures = false, NoWalkAnim = false,
+    VMNeon = false, VMNeonColor = Color3.fromRGB(120,220,255),
+    VMOffset = false, VMOffX = 0, VMOffY = 0, VMOffZ = 0,
+    SkinChanger = false, SkinWeaponSel = "Auto", SkinSel = nil,
+    DeviceSpoof = true, Device = "PC", ClearTint = true, AntiAFK = true, NoRecoil = true,
+    AutoShootMethod = "remote", UIScale = 1.0, UIOpacity = 1.0,
+    AccentColor = Color3.fromRGB(0,172,255),
+}
+_G.SpectreConfig = Config
+
+local DEFAULT_CONFIG = {}
+for k, v in pairs(Config) do
+    if typeof(v) == "Color3" then DEFAULT_CONFIG[k] = Color3.new(v.R, v.G, v.B)
+    elseif typeof(v) == "Vector2" then DEFAULT_CONFIG[k] = Vector2.new(v.X, v.Y)
+    else DEFAULT_CONFIG[k] = v end
+end
+
+local MODE = "FFA"
+do
+    local c = {}
+    pcall(function() table.insert(c, LP:GetAttribute("GameMode")) end)
+    pcall(function() table.insert(c, LP:GetAttribute("Mode")) end)
+    pcall(function() table.insert(c, workspace:GetAttribute("GameMode")) end)
+    pcall(function() table.insert(c, workspace:GetAttribute("Mode")) end)
+    for _, m in ipairs(c) do
+        if type(m) == "string" then
+            local low = m:lower()
+            if low:find("rank") or low:find("comp") or low:find("rgl") then MODE = "Ranked"; break end
+            if low:find("ffa") or low:find("free") or low:find("casual") then MODE = "FFA"; break end
+        end
     end
+end
+
+local NL = {
+    bg = Color3.fromRGB(14,14,17), panel = Color3.fromRGB(20,20,24),
+    row = Color3.fromRGB(26,26,31), section = Color3.fromRGB(17,17,21),
+    accent = Config.AccentColor, stroke = Color3.fromRGB(40,42,48),
+    text = Color3.fromRGB(230,232,238), dim = Color3.fromRGB(140,145,155),
+    black = Color3.fromRGB(8,8,10),
+}
+local accentRefs = {}
+local function regAccent(inst, prop)
+    inst[prop] = NL.accent
+    accentRefs[#accentRefs + 1] = {inst = inst, prop = prop}
+    return inst
+end
+local function refreshAccent(c)
+    NL.accent = c
+    for _, r in ipairs(accentRefs) do pcall(function() r.inst[r.prop] = c end) end
+end
+local function corner(i, r)
+    local c = Instance.new("UICorner", i)
+    c.CornerRadius = UDim.new(0, r or 6)
+    return c
+end
+local function stroke(i, col, t, tr)
+    local s = Instance.new("UIStroke", i)
+    s.Color = col or NL.stroke
+    s.Thickness = t or 1
+    s.Transparency = tr or 0
+    return s
+end
+local function clickOver(parent)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 1, 0)
+    b.BackgroundTransparency = 1
+    b.TextTransparency = 1
+    b.Text = ""
+    b.ZIndex = 200
+    b.Parent = parent
+    return b
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SpectreHub"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+local okpar = pcall(function() ScreenGui.Parent = CG end)
+if not okpar or not ScreenGui.Parent then ScreenGui.Parent = LP:WaitForChild("PlayerGui") end
+pcall(ProtectGui, ScreenGui)
+local oldSG = CG:FindFirstChild("SpectreHub")
+if oldSG and oldSG ~= ScreenGui then oldSG:Destroy(); ScreenGui.Parent = CG end
+
+local cmOverlay = Instance.new("TextButton")
+cmOverlay.Size = UDim2.new(1, 0, 1, 0)
+cmOverlay.BackgroundColor3 = Color3.new(0, 0, 0)
+cmOverlay.BackgroundTransparency = 0.5
+cmOverlay.BorderSizePixel = 0
+cmOverlay.Text = ""
+cmOverlay.AutoButtonColor = false
+cmOverlay.Visible = false
+cmOverlay.ZIndex = 990
+cmOverlay.Parent = ScreenGui
+
+local colorModal = Instance.new("Frame")
+colorModal.Size = UDim2.new(0, 280, 0, 320)
+colorModal.Position = UDim2.new(0.5, -140, 0.5, -160)
+colorModal.BackgroundColor3 = NL.panel
+colorModal.BorderSizePixel = 0
+colorModal.Visible = false
+colorModal.ZIndex = 1000
+colorModal.Active = true
+colorModal.Parent = ScreenGui
+corner(colorModal, 10); stroke(colorModal, NL.stroke, 1, 0)
+
+local CMH = Instance.new("TextLabel")
+CMH.Size = UDim2.new(1, -50, 0, 32); CMH.Position = UDim2.new(0, 14, 0, 0)
+CMH.BackgroundTransparency = 1; CMH.Text = "COLOR PICKER"; CMH.TextColor3 = NL.text
+CMH.TextSize = 12; CMH.Font = Enum.Font.GothamBold
+CMH.TextXAlignment = Enum.TextXAlignment.Left; CMH.ZIndex = 1001; CMH.Parent = colorModal
+
+local CMX = Instance.new("TextButton")
+CMX.Size = UDim2.new(0, 24, 0, 24); CMX.Position = UDim2.new(1, -32, 0, 4)
+CMX.BackgroundColor3 = NL.row; CMX.BorderSizePixel = 0; CMX.Text = "x"
+CMX.TextColor3 = NL.text; CMX.TextSize = 16; CMX.Font = Enum.Font.GothamBold
+CMX.AutoButtonColor = false; CMX.ZIndex = 1001; CMX.Parent = colorModal
+corner(CMX, 6)
+
+local SV = Instance.new("Frame")
+SV.Position = UDim2.new(0, 14, 0, 40); SV.Size = UDim2.new(0, 160, 0, 160)
+SV.BackgroundColor3 = Color3.new(1, 0, 0); SV.BorderSizePixel = 0; SV.ZIndex = 1001
+SV.Active = true; SV.Parent = colorModal
+corner(SV, 6); stroke(SV, NL.stroke, 1, 0)
+
+local SVSat = Instance.new("Frame")
+SVSat.Size = UDim2.new(1, 0, 1, 0); SVSat.BackgroundColor3 = Color3.new(1, 1, 1)
+SVSat.BorderSizePixel = 0; SVSat.ZIndex = 1002; SVSat.Parent = SV
+corner(SVSat, 6)
+local SVSatGrad = Instance.new("UIGradient", SVSat)
+SVSatGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(1, 1, 1))
+
+local SVHue = Instance.new("Frame")
+SVHue.Size = UDim2.new(1, 0, 1, 0); SVHue.BorderSizePixel = 0
+SVHue.ZIndex = 1002; SVHue.Parent = SV
+corner(SVHue, 6)
+local SVHueGrad = Instance.new("UIGradient", SVHue)
+SVHueGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(1, 1, 1))
+SVHueGrad.Rotation = 90
+
+local SVDark = Instance.new("Frame")
+SVDark.Size = UDim2.new(1, 0, 1, 0); SVDark.BackgroundColor3 = Color3.new(0, 0, 0)
+SVDark.BorderSizePixel = 0; SVDark.ZIndex = 1003; SVDark.Parent = SV
+corner(SVDark, 6)
+local SVDarkGrad = Instance.new("UIGradient", SVDark)
+SVDarkGrad.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0)})
+SVDarkGrad.Rotation = 90
+
+local SVCursor = Instance.new("Frame")
+SVCursor.AnchorPoint = Vector2.new(0.5, 0.5); SVCursor.Size = UDim2.new(0, 14, 0, 14)
+SVCursor.BackgroundTransparency = 1; SVCursor.ZIndex = 1004; SVCursor.Parent = SV
+corner(SVCursor, 7)
+local SVCS = Instance.new("UIStroke", SVCursor)
+SVCS.Color = Color3.new(1, 1, 1); SVCS.Thickness = 2
+
+local HueBar = Instance.new("Frame")
+HueBar.Position = UDim2.new(0, 186, 0, 40); HueBar.Size = UDim2.new(0, 24, 0, 160)
+HueBar.BackgroundColor3 = Color3.new(1, 0, 0); HueBar.BorderSizePixel = 0
+HueBar.ZIndex = 1001; HueBar.Active = true; HueBar.Parent = colorModal
+corner(HueBar, 6); stroke(HueBar, NL.stroke, 1, 0)
+local HG = Instance.new("UIGradient", HueBar)
+HG.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0/6, Color3.fromRGB(255,0,0)),
+    ColorSequenceKeypoint.new(1/6, Color3.fromRGB(255,255,0)),
+    ColorSequenceKeypoint.new(2/6, Color3.fromRGB(0,255,0)),
+    ColorSequenceKeypoint.new(3/6, Color3.fromRGB(0,255,255)),
+    ColorSequenceKeypoint.new(4/6, Color3.fromRGB(0,0,255)),
+    ColorSequenceKeypoint.new(5/6, Color3.fromRGB(255,0,255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255,0,0)),
+})
+HG.Rotation = 90
+
+local HueCursor = Instance.new("Frame")
+HueCursor.AnchorPoint = Vector2.new(0.5, 0.5); HueCursor.Size = UDim2.new(1, 4, 0, 6)
+HueCursor.BackgroundColor3 = Color3.new(1, 1, 1); HueCursor.BorderSizePixel = 0
+HueCursor.ZIndex = 1004; HueCursor.Parent = HueBar
+corner(HueCursor, 3)
+
+local HexLabel = Instance.new("TextLabel")
+HexLabel.Position = UDim2.new(0, 14, 1, -36); HexLabel.Size = UDim2.new(1, -28, 0, 22)
+HexLabel.BackgroundColor3 = NL.row; HexLabel.Text = "#FFFFFF"
+HexLabel.TextColor3 = NL.text; HexLabel.TextSize = 12
+HexLabel.Font = Enum.Font.GothamBold; HexLabel.ZIndex = 1001; HexLabel.Parent = colorModal
+corner(HexLabel, 5)
+
+local cmState = {h = 0, s = 0, v = 1, callback = nil}
+local function cmUpdate()
+    SVHue.BackgroundColor3 = Color3.fromHSV(cmState.h / 360, 1, 1)
+    SVCursor.Position = UDim2.new(cmState.s, 0, 1 - cmState.v, 0)
+    HueCursor.Position = UDim2.new(0.5, 0, cmState.h / 360, 0)
+    local c = Color3.fromHSV(cmState.h / 360, cmState.s, cmState.v)
+    HexLabel.Text = string.format("#%02X%02X%02X",
+        math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+    if cmState.callback then cmState.callback(c) end
+end
+local function cmOpen(color, cb)
+    local h, s, v = Color3.toHSV(color)
+    cmState.h = h * 360; cmState.s = s; cmState.v = v; cmState.callback = cb
+    cmUpdate()
+    colorModal.Visible = true; cmOverlay.Visible = true
+end
+local function cmClose()
+    colorModal.Visible = false; cmOverlay.Visible = false; cmState.callback = nil
+end
+cmOverlay.MouseButton1Click:Connect(cmClose)
+CMX.MouseButton1Click:Connect(cmClose)
+
+local svDrag = false
+local function svUpd(inp)
+    cmState.s = math.clamp((inp.Position.X - SV.AbsolutePosition.X) / SV.AbsoluteSize.X, 0, 1)
+    cmState.v = 1 - math.clamp((inp.Position.Y - SV.AbsolutePosition.Y) / SV.AbsoluteSize.Y, 0, 1)
+    cmUpdate()
+end
+SV.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+        svDrag = true; svUpd(inp)
+    end
+end)
+UIS.InputChanged:Connect(function(inp)
+    if svDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch) then svUpd(inp) end
+end)
+UIS.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then svDrag = false end
+end)
+
+local hueDrag = false
+local function hueUpd(inp)
+    cmState.h = math.clamp((inp.Position.Y - HueBar.AbsolutePosition.Y) / HueBar.AbsoluteSize.Y, 0, 1) * 360
+    cmUpdate()
+end
+HueBar.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+        hueDrag = true; hueUpd(inp)
+    end
+end)
+UIS.InputChanged:Connect(function(inp)
+    if hueDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch) then hueUpd(inp) end
+end)
+UIS.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then hueDrag = false end
+end)
+
+local cam0 = workspace.CurrentCamera
+local vp0 = cam0 and cam0.ViewportSize or Vector2.new(1280, 720)
+local FW = math.min(560, vp0.X - 40)
+local FH = math.min(440, vp0.Y - 80)
+
+local Frame = Instance.new("Frame")
+Frame.Active = true
+Frame.BackgroundColor3 = NL.bg
+Frame.BackgroundTransparency = 0.05
+Frame.BorderSizePixel = 0
+Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+Frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+Frame.Size = UDim2.new(0, FW, 0, FH)
+Frame.ZIndex = 2
+Frame.ClipsDescendants = true
+Frame.Parent = ScreenGui
+corner(Frame, 10); stroke(Frame, NL.stroke, 1, 0)
+
+local UIScale = Instance.new("UIScale", Frame)
+UIScale.Scale = Config.UIScale
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 40)
+Header.BackgroundColor3 = NL.black
+Header.BackgroundTransparency = 0.3
+Header.BorderSizePixel = 0
+Header.ZIndex = 3
+Header.Parent = Frame
+corner(Header, 10)
+
+local LogoDot = Instance.new("Frame")
+LogoDot.Size = UDim2.new(0, 8, 0, 8)
+LogoDot.Position = UDim2.new(0, 14, 0.5, -4)
+LogoDot.BorderSizePixel = 0
+LogoDot.Parent = Header
+corner(LogoDot, 4)
+regAccent(LogoDot, "BackgroundColor3")
+
+local Title = Instance.new("TextLabel")
+Title.Position = UDim2.new(0, 30, 0, 6)
+Title.Size = UDim2.new(0, 200, 0, 16)
+Title.BackgroundTransparency = 1
+Title.Text = "SPECTREHUB"
+Title.TextColor3 = NL.text
+Title.TextSize = 14
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local Version = Instance.new("TextLabel")
+Version.Position = UDim2.new(0, 30, 0.5, 2)
+Version.Size = UDim2.new(0, 200, 0, 12)
+Version.BackgroundTransparency = 1
+Version.Text = "v78 · " .. MODE
+Version.TextColor3 = NL.dim
+Version.TextSize = 9
+Version.Font = Enum.Font.Gotham
+Version.TextXAlignment = Enum.TextXAlignment.Left
+Version.Parent = Header
+
+local CloseX = Instance.new("TextButton")
+CloseX.Size = UDim2.new(0, 28, 0, 28)
+CloseX.Position = UDim2.new(1, -36, 0.5, -14)
+CloseX.BackgroundColor3 = NL.row
+CloseX.BorderSizePixel = 0
+CloseX.Text = "x"
+CloseX.TextColor3 = NL.text
+CloseX.TextSize = 18
+CloseX.Font = Enum.Font.GothamBold
+CloseX.AutoButtonColor = false
+CloseX.ZIndex = 4
+CloseX.Parent = Header
+corner(CloseX, 6); stroke(CloseX, NL.stroke, 1, 0.3)
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, 0, 0, 1)
+Divider.Position = UDim2.new(0, 0, 0, 40)
+Divider.BackgroundColor3 = NL.stroke
+Divider.BackgroundTransparency = 0.5
+Divider.BorderSizePixel = 0
+Divider.ZIndex = 3
+Divider.Parent = Frame
+
+local TabButtons = Instance.new("ScrollingFrame")
+TabButtons.Position = UDim2.new(0, 10, 0, 48)
+TabButtons.Size = UDim2.new(0, 120, 0, FH - 100)
+TabButtons.BackgroundTransparency = 1
+TabButtons.BorderSizePixel = 0
+TabButtons.ScrollBarThickness = 0
+TabButtons.AutomaticCanvasSize = Enum.AutomaticSize.Y
+TabButtons.CanvasSize = UDim2.new(0, 0, 0, 0)
+TabButtons.ZIndex = 3
+TabButtons.Parent = Frame
+local TL = Instance.new("UIListLayout", TabButtons)
+TL.SortOrder = Enum.SortOrder.LayoutOrder
+TL.Padding = UDim.new(0, 6)
+
+local UserPanel = Instance.new("Frame")
+UserPanel.Position = UDim2.new(0, 10, 1, -42)
+UserPanel.Size = UDim2.new(0, 120, 0, 32)
+UserPanel.BackgroundColor3 = NL.panel
+UserPanel.BackgroundTransparency = 0.5
+UserPanel.BorderSizePixel = 0
+UserPanel.ZIndex = 3
+UserPanel.Parent = Frame
+corner(UserPanel, 6)
+
+local UserAvatar = Instance.new("ImageLabel")
+UserAvatar.Size = UDim2.new(0, 26, 0, 26)
+UserAvatar.Position = UDim2.new(0, 3, 0.5, -13)
+UserAvatar.BackgroundTransparency = 1
+UserAvatar.ZIndex = 4
+pcall(function()
+    UserAvatar.Image = Players:GetUserThumbnailAsync(LP.UserId,
+        Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+end)
+UserAvatar.Parent = UserPanel
+corner(UserAvatar, 13)
+
+local UserName = Instance.new("TextLabel")
+UserName.Position = UDim2.new(0, 34, 0, 4)
+UserName.Size = UDim2.new(1, -38, 0, 12)
+UserName.BackgroundTransparency = 1
+UserName.Text = LP.DisplayName or "Player"
+UserName.TextColor3 = NL.text
+UserName.TextSize = 10
+UserName.Font = Enum.Font.GothamBold
+UserName.TextXAlignment = Enum.TextXAlignment.Left
+UserName.TextTruncate = Enum.TextTruncate.AtEnd
+UserName.ZIndex = 4
+UserName.Parent = UserPanel
+
+local UserMode = Instance.new("TextLabel")
+UserMode.Position = UDim2.new(0, 34, 0, 16)
+UserMode.Size = UDim2.new(1, -38, 0, 12)
+UserMode.BackgroundTransparency = 1
+UserMode.Text = MODE
+UserMode.TextSize = 9
+UserMode.Font = Enum.Font.GothamBold
+UserMode.TextXAlignment = Enum.TextXAlignment.Left
+UserMode.ZIndex = 4
+UserMode.Parent = UserPanel
+regAccent(UserMode, "TextColor3")
+
+local TabHose = Instance.new("Frame")
+TabHose.Position = UDim2.new(0, 140, 0, 48)
+TabHose.Size = UDim2.new(1, -150, 1, -58)
+TabHose.BackgroundColor3 = NL.panel
+TabHose.BackgroundTransparency = 0.2
+TabHose.BorderSizePixel = 0
+TabHose.ZIndex = 2
+TabHose.Parent = Frame
+corner(TabHose, 8)
+
+local dragToggle, dragStart, startPos = false, nil, nil
+Header.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+        dragToggle = true
+        dragStart = inp.Position
+        startPos = Frame.Position
+        inp.Changed:Connect(function()
+            if inp.UserInputState == Enum.UserInputState.End then dragToggle = false end
+        end)
+    end
+end)
+UIS.InputChanged:Connect(function(inp)
+    if dragToggle and (inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch) then
+        local d = inp.Position - dragStart
+        Frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end
+end)
+
+local function setVisible(v)
+    Frame.Visible = v
+    if v then Frame.Position = UDim2.new(0.5, 0, 0.5, 0) end
+end
+CloseX.MouseButton1Click:Connect(function() setVisible(false) end)
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.KeyCode == Enum.KeyCode.Escape then setVisible(not Frame.Visible)
+    elseif inp.KeyCode == Enum.KeyCode.ButtonB and isGamepad then setVisible(not Frame.Visible) end
 end)
 
 local ToggleBtn = Instance.new("TextButton")
@@ -30,7 +504,6 @@ local function applyOpacity(o)
     UserPanel.BackgroundTransparency = 0.5 + (1 - o) * 0.45
 end
 
--- TAB SYSTEM
 local Tabs = {}
 local WindowFunctions = {}
 
@@ -473,7 +946,6 @@ function WindowFunctions:AddTab(TabName)
     return TabF
 end
 
--- FOV CIRCLES
 local function makeFOV(radiusKey, colorKey, showKey, offsetKey, enabledChk)
     local circle = Instance.new("Frame")
     circle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -588,7 +1060,6 @@ RunService:BindToRenderStep("SpectreFOV", 999, function()
         0.5, Config.SilentFOVOffset.Y - Config.SilentFOV - 6)
 end)
 
--- CONFIG SAVE / LOAD
 local function serV(v)
     local t = typeof(v)
     if t == "Color3" then return {__t = "C3", r = v.R, g = v.G, b = v.B}
@@ -634,7 +1105,6 @@ if loadCfg() then
     applyOpacity(Config.UIOpacity)
 end
 
--- BUILD TABS
 local CT = WindowFunctions:AddTab("Combat")
 local CL = CT:AddSection("Aimbot", "left")
 local CR = CT:AddSection("Silent Aim", "right")
@@ -741,11 +1211,12 @@ VMR:AddSlider("Offset Z", -1, 1, Config.VMOffZ, function(v) Config.VMOffZ = v en
 local SKT = WindowFunctions:AddTab("Skins")
 local SKL = SKT:AddSection("Skin Changer", "left")
 SKL:AddToggle("Enable Skin Changer", Config.SkinChanger, function(v) Config.SkinChanger = v end)
-SKL:AddDropdown("Weapon", {"Auto", "M590A1", "AK12", "C9VIPER", "MP7", "R4C", "F2", "KRV12", "P57", "P12", "SHIELD", "SMG12", "M4"},
+SKL:AddDropdown("Weapon",
+    {"Auto", "M590A1", "AK12", "C9VIPER", "MP7", "R4C", "F2", "KRV12", "P57", "P12", "SHIELD", "SMG12", "M4"},
     Config.SkinWeaponSel, function(v) Config.SkinWeaponSel = v end)
 do
     local names = {"None"}
-    local WS = ReplicatedStorage:FindFirstChild("Lobby")
+    local WS = game:GetService("ReplicatedStorage"):FindFirstChild("Lobby")
     if WS then
         local ok, mod = pcall(function()
             local m = WS:FindFirstChild("WeaponSkins")
@@ -802,7 +1273,6 @@ end)
 CFR:AddLabel("File: " .. CONFIG_FILE)
 CFR:AddLabel("Auto-loads on start.")
 
--- EXPORT GLOBALS
 _G.SpectreUI = {
     setVisible = setVisible,
     frame = Frame,
