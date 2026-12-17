@@ -254,8 +254,8 @@ CMX.MouseButton1Click:Connect(cmClose)
 
 local svDrag = false
 local function svUpd(inp)
-    cmState.s = math.clamp((inp.Position.X - SV.AbsolutePosition.X) / SV.AbsoluteSize.X, 0, 1)
-    cmState.v = 1 - math.clamp((inp.Position.Y - SV.AbsolutePosition.Y) / SV.AbsoluteSize.Y, 0, 1)
+    cmState.s = math.clamp((inp.Position.X - SV.AbsolutePosition.X) / math.max(SV.AbsoluteSize.X, 1), 0, 1)
+    cmState.v = 1 - math.clamp((inp.Position.Y - SV.AbsolutePosition.Y) / math.max(SV.AbsoluteSize.Y, 1), 0, 1)
     cmUpdate()
 end
 SV.InputBegan:Connect(function(inp)
@@ -275,7 +275,7 @@ end)
 
 local hueDrag = false
 local function hueUpd(inp)
-    cmState.h = math.clamp((inp.Position.Y - HueBar.AbsolutePosition.Y) / HueBar.AbsoluteSize.Y, 0, 1) * 360
+    cmState.h = math.clamp((inp.Position.Y - HueBar.AbsolutePosition.Y) / math.max(HueBar.AbsoluteSize.Y, 1), 0, 1) * 360
     cmUpdate()
 end
 HueBar.InputBegan:Connect(function(inp)
@@ -752,6 +752,7 @@ function WindowFunctions:AddTab(TabName)
             Track.BackgroundColor3 = NL.row
             Track.BorderSizePixel = 0
             Track.ZIndex = 5
+            Track.Active = true
             Track.Parent = Row
             corner(Track, 3)
 
@@ -775,7 +776,9 @@ function WindowFunctions:AddTab(TabName)
             Track.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1
                     or inp.UserInputType == Enum.UserInputType.Touch then
-                    drag = true; upd(inp)
+                    drag = true
+                    Tab.ScrollingEnabled = false
+                    upd(inp)
                 end
             end)
             UIS.InputChanged:Connect(function(inp)
@@ -784,7 +787,12 @@ function WindowFunctions:AddTab(TabName)
             end)
             UIS.InputEnded:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1
-                    or inp.UserInputType == Enum.UserInputType.Touch then drag = false end
+                    or inp.UserInputType == Enum.UserInputType.Touch then
+                    if drag then
+                        drag = false
+                        Tab.ScrollingEnabled = true
+                    end
+                end
             end)
         end
 
