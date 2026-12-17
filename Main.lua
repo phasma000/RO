@@ -1,7 +1,7 @@
 --[[ SpectreHub main — loads UI from GitHub, runs all features ]]
 print("[SpectreMain] starting")
 
-local UI_URL = "https://raw.githubusercontent.com/YOUR_USER/YOUR_REPO/main/ui.lua"
+local UI_URL = "https://raw.githubusercontent.com/phasma000/RO/refs/heads/main/ui.lua"
 
 local ok, err = pcall(function()
     loadstring(game:HttpGet(UI_URL))()
@@ -29,6 +29,7 @@ local VU = game:GetService("VirtualUser")
 local CS = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
+local HS = game:GetService("HttpService")
 local LP = Players.LocalPlayer
 local CG = game:FindFirstChild("CoreGui") or LP:WaitForChild("PlayerGui")
 
@@ -51,7 +52,7 @@ local function getTeamSet(side)
     if c and c.raw == raw then return c.set end
     local set = nil
     if type(raw) == "string" then
-        local ok, arr = pcall(game:GetService("HttpService").JSONDecode, game:GetService("HttpService"), raw)
+        local ok, arr = pcall(HS.JSONDecode, HS, raw)
         if ok and type(arr) == "table" then
             set = {}
             for k, v in pairs(arr) do
@@ -317,6 +318,44 @@ end
 
 -- SHOT HOOK + TRACERS
 local silent_redirect, ShotLineRef
+local function classify(args, cam)
+    local o, d = args[1], args[2]
+    if typeof(o) ~= "CFrame" or typeof(d) ~= "Vector3" then return nil end
+    if d.Magnitude < 1e-3 or not is_finite(d) then return nil end
+    local look = cam.CFrame.LookVector
+    local dw = d.Unit:Dot(look)
+    local dl = o:VectorToWorldSpace(d).Unit:Dot(look)
+    local dc = o.LookVector:Dot(look)
+    local mode, best = nil, 0.7
+    if dw > best then mode, best = "world", dw end
+    if dl > best then mode, best = "local", dl end
+    if dc > best then mode, best = "cframe", dc end
+    return mode
+end
+
+local function drawTracer(origin, endPos)
+    if not origin or not endPos then return end
+    local cam = getCam()
+    local start = origin
+    if cam then
+        local cf = cam.CFrame
+        start = origin + cf.RightVector * 0.6 - cf.UpVector * 0.5 + cf.LookVector * 1.5
+    end
+    local dist = (endPos - start).Magnitude
+    if dist < 1 then return end
+    if dist > 1500 then endPos = start + (endPos - start).Unit * 1500; dist = 1500 end
+    local part = Instance.new("Part")
+    part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
+    part.Material = Enum.Material.Neon
+    part.Color = Config.BulletTracerColor
+    part.Transparency = 0.2
+    part.Size = Vector3.new(0.2, 0.2, dist)
+    part.CFrame = CFrame.lookAt(start, endPos) * CFrame.new(0, 0, -dist / 2)
+    part.Parent = workspace
+    TweenService:Create(part, TweenInfo.new(Config.TracerDuration), {Transparency = 1}):Play()
+    Debris:AddItem(part, Config.TracerDuration + 0.1)
+end
+
 task.defer(function()
     local ok, SL = pcall(function()
         local fp = RS:WaitForChild("FirstPerson", 5)
@@ -329,10 +368,34 @@ task.defer(function()
     local old
     local function wrap(...)
         local args = table.pack(...)
+        local cam = getCam()
+        local mode = cam and classify(args, cam) or nil
+        local aimed = nil
         if Config.SilentAim and silent_redirect then
-            pcall(silent_redirect, args)
+            local ok_s, r = pcall(silent_redirect, args)
+            if ok_s then aimed = r end
         end
-        return old(table.unpack(args, 1, args.n))
+        local res = table.pack(old(table.unpack(args, 1, args.n)))
+        if Config.BulletTracers then
+            local o = typeof(args[1]) == "CFrame" and args[1].Position or (typeof(args[1]) == "Vector3" and args[1])
+            if o then
+                local ep = aimed
+                if not ep then
+                    local d = args[2]
+                    if typeof(d) == "Vector3" then
+                        if mode == "local" and typeof(args[1]) == "CFrame" then
+                            ep = o + args[1]:VectorToWorldSpace(d).Unit * 500
+                        else
+                            ep = o + d.Unit * 500
+                        end
+                    elseif cam then
+                        ep = o + cam.CFrame.LookVector * 500
+                    end
+                end
+                task.spawn(drawTracer, o, ep)
+            end
+        end
+        return table.unpack(res, 1, res.n)
     end
     if hookfunction then old = hookfunction(SL.fire, wrap)
     else old = SL.fire; SL.fire = wrap end
@@ -381,6 +444,9 @@ task.defer(function()
                 pos = (root and root.Position) or (d and d.pos)
             end
             if not pos then return end
+            if isRanked() and uid and Config.ModeStrict then
+                if not getModelForUser(uid) then return end
+            end
             addRing(pos, uid, "Gunshot")
         end)
     end
@@ -388,6 +454,14 @@ end)
 
 local soundWatch = {}
 local soundLast = setmetatable({}, {__mode = "k"})
+local function sndLabel(n)
+    n = n:lower()
+    if n:find("running") or n:find("footstep") then return "Steps" end
+    if n:find("gunfx") or n:find("shot") then return "Shot" end
+    if n:find("climb") then return "Climb" end
+    if n:find("died") then return "Death" end
+    return n:sub(1, 12)
+end
 local function recSnd(s, gap)
     if not s.Playing then return end
     if s.Volume < 0.05 and not Config.SoundThroughFog then return end
@@ -403,7 +477,7 @@ local function recSnd(s, gap)
     local now = os.clock()
     if soundLast[s] and (now - soundLast[s]) < (gap or 0.75) then return end
     soundLast[s] = now
-    addRing(pos, nil, s.Name:sub(1, 12))
+    addRing(pos, nil, sndLabel(s.Name))
 end
 local function watchSnd(s)
     if soundWatch[s] then return end
@@ -487,7 +561,7 @@ LP.Idled:Connect(function()
     end
 end)
 
--- ESP GUI (separate from UI)
+-- ESP GUI
 local ESPGui = Instance.new("ScreenGui")
 ESPGui.Name = "SpectreHub_ESP"
 ESPGui.ResetOnSpawn = false
@@ -640,7 +714,7 @@ RunService:BindToRenderStep("SpectreESP", 1001, function()
     if cam then pcall(renderESP, cam) end
 end)
 
--- DRAWING ESP
+-- DRAWING ESP (skeleton, arrows, LKL)
 local hasDrawing = pcall(function() return Drawing and Drawing.new end)
 local lklEntries, arrowPool, skelPool = {}, {}, {}
 if hasDrawing then
@@ -855,6 +929,56 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+local texSaved = {}
+local texProcessed = setmetatable({}, {__mode = "k"})
+local function stripTextures()
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if not texProcessed[d] then
+            texProcessed[d] = true
+            if d:IsA("SurfaceAppearance") then
+                texSaved[d] = {sa = d:Clone(), parent = d.Parent}
+                pcall(function() d:Destroy() end)
+            elseif d:IsA("Decal") then
+                texSaved[d] = {transparency = d.Transparency}
+                pcall(function() d.Transparency = 1 end)
+            elseif d:IsA("MeshPart") then
+                local e = {}
+                if d.TextureID ~= "" then e.textureId = d.TextureID end
+                if d.Material ~= Enum.Material.SmoothPlastic then e.material = d.Material end
+                if next(e) then
+                    texSaved[d] = e
+                    if e.textureId then pcall(function() d.TextureID = "" end) end
+                    if e.material then pcall(function() d.Material = Enum.Material.SmoothPlastic end) end
+                end
+            elseif d:IsA("BasePart") and d.Material ~= Enum.Material.SmoothPlastic then
+                texSaved[d] = {material = d.Material}
+                pcall(function() d.Material = Enum.Material.SmoothPlastic end)
+            end
+        end
+    end
+end
+local function restoreTextures()
+    for obj, orig in pairs(texSaved) do
+        if orig.sa then
+            if orig.parent and orig.parent.Parent then
+                pcall(function() orig.sa:Clone().Parent = orig.parent end)
+            end
+        elseif orig.transparency ~= nil then
+            pcall(function() obj.Transparency = orig.transparency end)
+        else
+            if orig.textureId then pcall(function() obj.TextureID = orig.textureId end) end
+            if orig.material then pcall(function() obj.Material = orig.material end) end
+        end
+    end
+    table.clear(texSaved)
+    table.clear(texProcessed)
+end
+task.defer(function()
+    while task.wait(1.5) do
+        if Config.NoTextures then pcall(stripTextures) end
+    end
+end)
+
 RunService.RenderStepped:Connect(function()
     if not Config.NoWalkAnim then return end
     iterateBodies(function(model)
@@ -880,6 +1004,14 @@ local function findVM()
                         end
                     end
                 end
+            end
+        end
+    end
+    local cam = workspace.CurrentCamera
+    if cam then
+        for _, d in ipairs(cam:GetChildren()) do
+            if d:IsA("Model") and (d.Name:find("ViewModel", 1, true) or d.Name:find("Viewmodel", 1, true)) then
+                return d
             end
         end
     end
@@ -952,6 +1084,12 @@ pcall(function()
 end)
 if type(WeaponSkins) ~= "table" then WeaponSkins = {} end
 local skinSaved, currentWeapon = {}, nil
+local function wKey(n)
+    for _, w in ipairs(KNOWN) do
+        if #n >= #w and n:sub(-#w) == w then return w end
+    end
+    return nil
+end
 local function detectWeapon()
     local pg = LP:FindFirstChild("PlayerGui")
     if pg then
@@ -971,9 +1109,8 @@ local function detectWeapon()
     if fp then
         for _, d in ipairs(fp:GetChildren()) do
             if d:IsA("ModuleScript") then
-                for _, w in ipairs(KNOWN) do
-                    if #d.Name >= #w and d.Name:sub(-#w) == w then return w end
-                end
+                local w = wKey(d.Name)
+                if w then return w end
             end
         end
     end
@@ -1047,7 +1184,7 @@ task.defer(function()
     end
 end)
 
--- AIMBOT
+-- AIMBOT + SILENT
 local isAiming, lockedTarget, lastShot = false, nil, 0
 UIS.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton2 then isAiming = true
@@ -1221,7 +1358,6 @@ RunService:BindToRenderStep("SpectreAim", Enum.RenderPriority.Camera.Value + 2, 
     local cam = getCam()
     if not cam then return end
 
-    -- Follow target: update offsets for UI circles
     local followT = nil
     if Config.AimbotFollowTarget or Config.SilentFollowTarget then
         followT = getClosest(cam)
