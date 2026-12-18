@@ -54,7 +54,7 @@ local Config = {
     ChamsColor = Color3.fromRGB(231, 80, 74),
     AllyColor = Color3.fromRGB(86, 148, 240),
     ShowAllies = false,
-    ESPMaxDist = 250,
+    ESPMaxDist = 5000,
     ModeStrict = true,
     -- Extra ESP
     Skeleton = false, SkeletonColor = Color3.fromRGB(255, 255, 255), SkeletonThickness = 1,
