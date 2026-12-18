@@ -1291,4 +1291,4 @@ _G.SpectreUI = {
     mode = MODE,
 }
 
-print("[SpectreUI] loaded. mode=" .. MODE .. " parent=" .. tostring(ScreenGui.Parent))
+print("[SpectreUI] loaded. mode=" .. MODE .. " parent=" .. tostring(ScreenGui.Parent)) 
