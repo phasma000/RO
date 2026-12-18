@@ -4,7 +4,6 @@ print("[SpectreUI] starting")
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local HS = game:GetService("HttpService")
-local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
 local CG = game:FindFirstChild("CoreGui") or LP:WaitForChild("PlayerGui")
 
@@ -33,16 +32,19 @@ local Config = {
     SilentAim = true, SilentFOV = 180, SilentWallCheck = true, SilentTeamCheck = true,
     SilentShowFOV = true, SilentFOVColor = Color3.fromRGB(255,180,100),
     SilentFOVOffset = Vector2.new(0,0),
-    ESP = true, ESPName = true, ESPDistance = true, ESPHealth = true,
-    Chams = true, ChamsTransparency = 0.5, Warnings = true, ProximityDist = 50,
-    ESPColor = Color3.fromRGB(255,60,60), ChamsColor = Color3.fromRGB(255,60,60),
-    AllyColor = Color3.fromRGB(86,148,240), ShowAllies = false, ESPMaxDist = 250,
+    ESP = true, ESPName = true, ESPDistance = true, ESPHealth = true, ESPWeapon = true,
+    ESPTracers = false, BoxStyle = "Full",
+    Chams = true, ChamsColor = Color3.fromRGB(255,60,60),
+    Warnings = true, ProximityDist = 50,
+    ESPColor = Color3.fromRGB(231,80,74), AllyColor = Color3.fromRGB(86,148,240),
+    ShowAllies = false, ESPMaxDist = 250,
     ModeStrict = true, Skeleton = false, SkeletonColor = Color3.fromRGB(255,255,255),
     SkeletonThickness = 1, OffscreenArrows = false, ArrowColor = Color3.fromRGB(255,230,120),
     LKL = false, LKLDuration = 4, LKLColor = Color3.fromRGB(255,200,60),
     BulletTracers = true, TracerDuration = 1.5, BulletTracerColor = Color3.fromRGB(255,200,50),
-    SoundESP = true, SoundColor = Color3.fromRGB(100,255,255), SoundDuration = 3,
-    SoundThroughFog = true, Triggerbot = false, TriggerMode = "Hold", TriggerPart = "Head",
+    SoundESP = true, SoundColor = Color3.fromRGB(120,220,255), SoundDuration = 3,
+    SoundThroughFog = true,
+    Triggerbot = false, TriggerMode = "Hold", TriggerPart = "Head",
     TriggerFOV = 12, TriggerDelayMin = 30, TriggerDelayMax = 120, TriggerTapCooldown = 150,
     Fullbright = false, NoShadows = false, NoFog = false, NoTextures = false, NoWalkAnim = false,
     VMNeon = false, VMNeonColor = Color3.fromRGB(120,220,255),
@@ -346,7 +348,7 @@ local Version = Instance.new("TextLabel")
 Version.Position = UDim2.new(0, 30, 0.5, 2)
 Version.Size = UDim2.new(0, 200, 0, 12)
 Version.BackgroundTransparency = 1
-Version.Text = "v78 · " .. MODE
+Version.Text = "v79 · " .. MODE
 Version.TextColor3 = NL.dim
 Version.TextSize = 9
 Version.Font = Enum.Font.Gotham
@@ -752,7 +754,7 @@ function WindowFunctions:AddTab(TabName)
             Track.BackgroundColor3 = NL.row
             Track.BorderSizePixel = 0
             Track.ZIndex = 5
-            Track.Active = true
+            Track.Active = false
             Track.Parent = Row
             corner(Track, 3)
 
@@ -764,6 +766,16 @@ function WindowFunctions:AddTab(TabName)
             corner(Fill, 3)
             regAccent(Fill, "BackgroundColor3")
 
+            -- invisible button overlay so touch hits it reliably
+            local Btn = Instance.new("TextButton")
+            Btn.Size = UDim2.new(1, 0, 1, 0)
+            Btn.BackgroundTransparency = 1
+            Btn.Text = ""
+            Btn.AutoButtonColor = false
+            Btn.ZIndex = 40
+            Btn.Active = true
+            Btn.Parent = Track
+
             local drag = false
             local function upd(inp)
                 local pct = math.clamp((inp.Position.X - Track.AbsolutePosition.X)
@@ -773,7 +785,7 @@ function WindowFunctions:AddTab(TabName)
                 Fill.Size = UDim2.new(pct, 0, 1, 0)
                 cb(v)
             end
-            Track.InputBegan:Connect(function(inp)
+            Btn.InputBegan:Connect(function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1
                     or inp.UserInputType == Enum.UserInputType.Touch then
                     drag = true
@@ -954,120 +966,6 @@ function WindowFunctions:AddTab(TabName)
     return TabF
 end
 
-local function makeFOV(radiusKey, colorKey, showKey, offsetKey, enabledChk)
-    local circle = Instance.new("Frame")
-    circle.AnchorPoint = Vector2.new(0.5, 0.5)
-    circle.BackgroundTransparency = 1
-    circle.BorderSizePixel = 0
-    circle.ZIndex = 20
-    circle.Parent = ScreenGui
-    corner(circle, 9999)
-    local st = Instance.new("UIStroke", circle)
-    st.Thickness = 2
-    st.Transparency = 0.2
-
-    local hit = Instance.new("TextButton")
-    hit.Size = UDim2.new(1, 0, 1, 0)
-    hit.BackgroundTransparency = 1
-    hit.Text = ""
-    hit.TextTransparency = 1
-    hit.ZIndex = 21
-    hit.AutoButtonColor = false
-    hit.Parent = circle
-    corner(hit, 9999)
-
-    local function refresh()
-        local off = Config[offsetKey]
-        circle.Position = UDim2.new(0.5, off.X, 0.5, off.Y)
-        local r = Config[radiusKey]
-        circle.Size = UDim2.new(0, r * 2, 0, r * 2)
-        st.Color = Config[colorKey]
-        circle.Visible = enabledChk() and Config[showKey]
-    end
-
-    local drag, lastT = false, nil
-    hit.InputBegan:Connect(function(inp)
-        if not Config.FOVMoveable then return end
-        if inp.UserInputType == Enum.UserInputType.MouseButton1
-            or inp.UserInputType == Enum.UserInputType.Touch then
-            drag = true
-            if inp.UserInputType == Enum.UserInputType.Touch then lastT = inp.Position end
-            inp.Changed:Connect(function()
-                if inp.UserInputState == Enum.UserInputState.End then
-                    drag = false; lastT = nil
-                end
-            end)
-        end
-    end)
-    UIS.InputChanged:Connect(function(inp)
-        if not drag then return end
-        if inp.UserInputType == Enum.UserInputType.MouseMovement then
-            local d = inp.Delta
-            if d.X ~= 0 or d.Y ~= 0 then
-                Config[offsetKey] = Config[offsetKey] + Vector2.new(d.X, d.Y)
-            end
-        elseif inp.UserInputType == Enum.UserInputType.Touch then
-            if lastT then
-                local d = inp.Position - lastT
-                Config[offsetKey] = Config[offsetKey] + Vector2.new(d.X, d.Y)
-            end
-            lastT = inp.Position
-        end
-    end)
-    return refresh
-end
-
-local refreshAF = makeFOV("AimbotFOV", "AimbotFOVColor", "AimbotShowFOV",
-    "AimbotFOVOffset", function() return Config.Aimbot end)
-local refreshSF = makeFOV("SilentFOV", "SilentFOVColor", "SilentShowFOV",
-    "SilentFOVOffset", function() return Config.SilentAim end)
-
-local function makeStatus()
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(0, 240, 0, 18)
-    l.AnchorPoint = Vector2.new(0.5, 1)
-    l.BackgroundTransparency = 1
-    l.TextColor3 = Color3.fromRGB(200, 220, 255)
-    l.TextSize = 12
-    l.Font = Enum.Font.GothamBold
-    l.TextStrokeTransparency = 0.3
-    l.TextStrokeColor3 = Color3.new(0, 0, 0)
-    l.Visible = false
-    l.ZIndex = 30
-    l.Parent = ScreenGui
-    return l
-end
-local aimStat = makeStatus()
-local silStat = makeStatus()
-
-_G.SpectreStatus = {aimbot = "No target", silent = "No target"}
-
-RunService:BindToRenderStep("SpectreFOV", 999, function()
-    refreshAF()
-    refreshSF()
-
-    local st = _G.SpectreStatus
-    if Config.AimbotFollowTarget then
-        aimStat.Text = st.aimbot
-        aimStat.TextColor3 = Config.AimbotFOVColor
-        aimStat.Visible = Config.AimbotShowFOV and Config.Aimbot
-    else
-        aimStat.Visible = false
-    end
-    aimStat.Position = UDim2.new(0.5, Config.AimbotFOVOffset.X,
-        0.5, Config.AimbotFOVOffset.Y - Config.AimbotFOV - 6)
-
-    if Config.SilentFollowTarget then
-        silStat.Text = st.silent
-        silStat.TextColor3 = Config.SilentFOVColor
-        silStat.Visible = Config.SilentShowFOV and Config.SilentAim
-    else
-        silStat.Visible = false
-    end
-    silStat.Position = UDim2.new(0.5, Config.SilentFOVOffset.X,
-        0.5, Config.SilentFOVOffset.Y - Config.SilentFOV - 6)
-end)
-
 local function serV(v)
     local t = typeof(v)
     if t == "Color3" then return {__t = "C3", r = v.R, g = v.G, b = v.B}
@@ -1162,6 +1060,9 @@ VL:AddToggle("ESP Boxes", Config.ESP, function(v) Config.ESP = v end)
 VL:AddToggle("Show Name", Config.ESPName, function(v) Config.ESPName = v end)
 VL:AddToggle("Show Distance", Config.ESPDistance, function(v) Config.ESPDistance = v end)
 VL:AddToggle("Show Health", Config.ESPHealth, function(v) Config.ESPHealth = v end)
+VL:AddToggle("Show Weapon", Config.ESPWeapon, function(v) Config.ESPWeapon = v end)
+VL:AddDropdown("Box Style", {"Full", "Corner"}, Config.BoxStyle, function(v) Config.BoxStyle = v end)
+VL:AddToggle("ESP Tracers", Config.ESPTracers, function(v) Config.ESPTracers = v end)
 VL:AddToggle("Show Teammates", Config.ShowAllies, function(v) Config.ShowAllies = v end)
 VL:AddToggle("Prox Warnings", Config.Warnings, function(v) Config.Warnings = v end)
 VL:AddSlider("Prox Dist", 10, 500, Config.ProximityDist, function(v) Config.ProximityDist = v end)
@@ -1169,9 +1070,7 @@ VL:AddSlider("Max Dist", 10, 500, Config.ESPMaxDist, function(v) Config.ESPMaxDi
 VL:AddColorpicker("ESP Color", Config.ESPColor, function(v) Config.ESPColor = v end)
 VL:AddColorpicker("Ally Color", Config.AllyColor, function(v) Config.AllyColor = v end)
 
-VR:AddToggle("Chams", Config.Chams, function(v) Config.Chams = v end)
-VR:AddSlider("Chams Opacity %", 0, 100, math.floor(Config.ChamsTransparency * 100),
-    function(v) Config.ChamsTransparency = v / 100 end)
+VR:AddToggle("Neon Chams", Config.Chams, function(v) Config.Chams = v end)
 VR:AddColorpicker("Chams Color", Config.ChamsColor, function(v) Config.ChamsColor = v end)
 VR:AddToggle("Bullet Tracers", Config.BulletTracers, function(v) Config.BulletTracers = v end)
 VR:AddColorpicker("Tracer Color", Config.BulletTracerColor, function(v) Config.BulletTracerColor = v end)
@@ -1291,4 +1190,4 @@ _G.SpectreUI = {
     mode = MODE,
 }
 
-print("[SpectreUI] loaded. mode=" .. MODE .. " parent=" .. tostring(ScreenGui.Parent)) 
+print("[SpectreUI] loaded. mode=" .. MODE .. " parent=" .. tostring(ScreenGui.Parent))
