@@ -4,7 +4,16 @@ print("[SpectreMain] starting")
 local UI_URL = "https://raw.githubusercontent.com/phasma000/RO/refs/heads/main/ui.lua"
 
 local ok, err = pcall(function()
-    loadstring(game:HttpGet(UI_URL))()
+    local src = game:HttpGet(UI_URL)
+    if type(src) ~= "string" then
+        error("HttpGet returned: " .. type(src))
+    end
+    print("[SpectreMain] UI source length:", #src)
+    local chunk, loadErr = loadstring(src)
+    if not chunk then
+        error("loadstring failed: " .. tostring(loadErr))
+    end
+    chunk()
 end)
 if not ok then
     warn("[SpectreMain] UI load failed: " .. tostring(err))
@@ -230,7 +239,7 @@ local function iterateBodies(cb)
         end
     else
         for m in pairs(trackedModels) do
-            if m:IsA("Model") and m:IsDescendantOf(workspace) then cb(m) end
+            if m:IsA("Model") then cb(m) end
         end
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LP and p.Character then cb(p.Character) end
@@ -270,7 +279,6 @@ local function get_targets(allow_fog)
     if not cam then return list end
     local function add(uid, model, player, from_fog)
         if not uid or seen[uid] or uid == LP.UserId then return end
-        if model and not model:IsDescendantOf(workspace) then model = nil end
         local hum = model and model:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health <= 0 then return end
         local aim
@@ -294,9 +302,8 @@ local function get_targets(allow_fog)
         end
     end
     iterateBodies(function(m)
-        local uid = canonical_uid(m)
         local o = bodyOwnerOf(m)
-        if not uid and o then uid = o.UserId end
+        local uid = canonical_uid(m) or (o and o.UserId) or m
         if uid then add(uid, m, o or Players:GetPlayerByUserId(uid), false) end
     end)
     if allow_fog ~= false then
@@ -402,19 +409,54 @@ task.defer(function()
     print("[SpectreMain] ShotLine hooked")
 end)
 
--- SOUND ESP
+-- SOUND ESP (fixed: uid keyed, capped)
 local SoundRings = {}
 local sound_counter = 0
 local function addRing(pos, uid, label)
     if not pos then return end
+    if uid then
+        local key = "u" .. tostring(uid)
+        local r = SoundRings[key]
+        if r then
+            r.pos = pos; r.time = tick(); r.label = label or r.label
+            return
+        end
+        SoundRings[key] = {pos = pos, time = tick(), uid = uid, label = label or "Sound"}
+        return
+    end
+    -- unnamed: spatial merge within 4 studs and 0.45s
     for _, r in pairs(SoundRings) do
-        if tick() - r.time < 0.3 and (r.pos - pos).Magnitude < 3 then
+        if tick() - r.time < 0.45 and (r.pos - pos).Magnitude < 4 then
             r.time = tick(); return
         end
     end
-    local key = (uid and ("u" .. uid)) or ("n" .. tostring(sound_counter))
-    if not uid then sound_counter = sound_counter + 1 end
-    SoundRings[key] = {pos = pos, time = tick(), uid = uid, label = label or "Sound"}
+    sound_counter = sound_counter + 1
+    SoundRings["n" .. tostring(sound_counter)] = {pos = pos, time = tick(), uid = nil, label = label or "Sound"}
+    -- hard cap at 24
+    local count = 0
+    for _ in pairs(SoundRings) do count = count + 1 end
+    while count > 24 do
+        local oldestK, oldestT = nil, math.huge
+        for k, r in pairs(SoundRings) do
+            if r.time < oldestT then oldestT = r.time; oldestK = k end
+        end
+        if not oldestK then break end
+        SoundRings[oldestK] = nil
+        count = count - 1
+    end
+end
+
+local function ownerUidFromInstance(inst)
+    local p = inst
+    while p and p ~= workspace do
+        if p:IsA("Model") then
+            local uid = canonical_uid(p)
+            local o = bodyOwnerOf(p)
+            return uid or (o and o.UserId) or nil, p
+        end
+        p = p.Parent
+    end
+    return nil
 end
 
 task.defer(function()
@@ -477,7 +519,11 @@ local function recSnd(s, gap)
     local now = os.clock()
     if soundLast[s] and (now - soundLast[s]) < (gap or 0.75) then return end
     soundLast[s] = now
-    addRing(pos, nil, sndLabel(s.Name))
+    local uid = nil
+    if p then
+        uid = ownerUidFromInstance(p)
+    end
+    addRing(pos, uid, sndLabel(s.Name))
 end
 local function watchSnd(s)
     if soundWatch[s] then return end
@@ -499,6 +545,23 @@ task.defer(function()
 end)
 workspace.DescendantAdded:Connect(function(d)
     if d:IsA("Sound") then pcall(watchSnd, d) end
+end)
+-- periodic refresh for looping footsteps with uid keying
+task.defer(function()
+    while task.wait(0.35) do
+        if not Config.SoundESP then continue end
+        for snd in soundWatch do
+            pcall(function()
+                if snd.Playing and (snd.Volume >= 0.05 or Config.SoundThroughFog) then
+                    local n = string.lower(snd.Name)
+                    if n:find("running", 1, true) or n:find("climb", 1, true)
+                        or n:find("swim", 1, true) then
+                        recSnd(snd, 0.3)
+                    end
+                end
+            end)
+        end
+    end
 end)
 
 -- DEVICE / TINT / RECOIL / ANTIAFK
@@ -627,6 +690,20 @@ local function createESP(uid)
         cham = cham, lastSeen = tick()}
 end
 
+local R6_PARTS = {"Head", "Torso", "Right Arm", "Left Arm", "Right Leg", "Left Leg"}
+local function getBounds(model)
+    local minY, maxY = math.huge, -math.huge
+    for _, n in ipairs(R6_PARTS) do
+        local p = model:FindFirstChild(n)
+        if p and p:IsA("BasePart") then
+            minY = math.min(minY, p.Position.Y - p.Size.Y * 0.5)
+            maxY = math.max(maxY, p.Position.Y + p.Size.Y * 0.5)
+        end
+    end
+    if minY == math.huge then return nil end
+    return minY, maxY
+end
+
 local function renderESP(cam)
     local active = {}
     local v = cam.ViewportSize
@@ -636,9 +713,10 @@ local function renderESP(cam)
     for _, t in ipairs(targets) do
         local model = t.model
         local hasM = model ~= nil
-        active[t.uid] = true
-        if not espCache[t.uid] then createESP(t.uid) end
-        local c = espCache[t.uid]
+        local key = t.uid
+        active[key] = true
+        if not espCache[key] then createESP(key) end
+        local c = espCache[key]
         c.lastSeen = tick()
         if c.cham then
             if hasM then
@@ -652,46 +730,59 @@ local function renderESP(cam)
             c.holder.Visible = false; continue
         end
         if not model then c.holder.Visible = false; continue end
-        local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+
         local head = getRealHead(model)
-        if not (root and head) then c.holder.Visible = false; continue end
-        local dd = math.floor((cam.CFrame.Position - root.Position).Magnitude / SPM)
+        local refPart = head or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+            or model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+        if not refPart then c.holder.Visible = false; continue end
+
+        local minY, maxY = getBounds(model)
+        if not minY then
+            -- fallback to head-based box
+            local hh = 3
+            maxY = refPart.Position.Y + hh * 0.5
+            minY = refPart.Position.Y - hh * 0.5
+        end
+
+        local centerPos = refPart.Position
+        local dd = math.floor((cam.CFrame.Position - centerPos).Magnitude / SPM)
         if dd > Config.ESPMaxDist then c.holder.Visible = false; continue end
-        local hh = head.Position.Y - root.Position.Y
-        if hh < 0.3 or hh > 4 then c.holder.Visible = false; continue end
-        local topW = head.Position + Vector3.new(0, hh * 0.25, 0)
-        local botW = root.Position - Vector3.new(0, hh * 1.1, 0)
-        local spT, onT = cam:WorldToViewportPoint(topW)
-        local spB, onB = cam:WorldToViewportPoint(botW)
+
+        local topWorld = Vector3.new(centerPos.X, maxY + 0.2, centerPos.Z)
+        local botWorld = Vector3.new(centerPos.X, minY - 0.1, centerPos.Z)
+        local spT, onT = cam:WorldToViewportPoint(topWorld)
+        local spB, onB = cam:WorldToViewportPoint(botWorld)
         if onT and onB and spT.Z > 0 and spB.Z > 0 then
             local h = math.abs(spT.Y - spB.Y)
-            local w = h * 0.55
-            local x, y = spT.X - w / 2, spT.Y
-            if x + w > 0 and x < v.X and y + h > 0 and y < v.Y then
-                c.holder.Visible = true
-                c.holder.Position = UDim2.new(0, x, 0, y)
-                c.holder.Size = UDim2.new(0, w, 0, h)
-                c.box.Size = UDim2.new(1, 0, 1, 0)
-                c.box.BackgroundColor3 = t.teammate and Config.AllyColor or Config.ESPColor
-                c.name.Visible = Config.ESPName
-                c.name.Text = (t.player and t.player.DisplayName) or model.Name
-                c.dist.Visible = Config.ESPDistance
-                c.dist.Text = dd .. "m"
-                local hum = model:FindFirstChildOfClass("Humanoid")
-                c.hp.Parent.Visible = Config.ESPHealth and hum ~= nil
-                if hum then
-                    local mx = getMaxHealth(hum)
-                    local fr = math.clamp(hum.Health / mx, 0, 1)
-                    c.hp.Size = UDim2.new(1, 0, fr, 0)
-                    c.hp.BackgroundColor3 = fr > 0.5 and Color3.fromRGB(120,240,120)
-                        or (fr > 0.25 and Color3.fromRGB(240,200,60) or Color3.fromRGB(240,60,60))
-                end
-                local warn = Config.Warnings and dd <= Config.ProximityDist
-                local col = warn and Color3.fromRGB(255,0,0)
-                    or (t.teammate and Config.AllyColor or Config.ESPColor)
-                c.box.BorderColor3 = col
-                c.dist.TextColor3 = warn and col or Color3.fromRGB(255,255,255)
-                c.name.TextColor3 = warn and col or Color3.fromRGB(255,255,255)
+            if h >= 4 then
+                local w = h * 0.62
+                local x, y = spT.X - w / 2, spT.Y
+                if x + w > 0 and x < v.X and y + h > 0 and y < v.Y then
+                    c.holder.Visible = true
+                    c.holder.Position = UDim2.new(0, x, 0, y)
+                    c.holder.Size = UDim2.new(0, w, 0, h)
+                    c.box.Size = UDim2.new(1, 0, 1, 0)
+                    c.box.BackgroundColor3 = t.teammate and Config.AllyColor or Config.ESPColor
+                    c.name.Visible = Config.ESPName
+                    c.name.Text = (t.player and t.player.DisplayName) or model.Name
+                    c.dist.Visible = Config.ESPDistance
+                    c.dist.Text = dd .. "m"
+                    local hum = model:FindFirstChildOfClass("Humanoid")
+                    c.hp.Parent.Visible = Config.ESPHealth and hum ~= nil
+                    if hum then
+                        local mx = getMaxHealth(hum)
+                        local fr = math.clamp(hum.Health / mx, 0, 1)
+                        c.hp.Size = UDim2.new(1, 0, fr, 0)
+                        c.hp.BackgroundColor3 = fr > 0.5 and Color3.fromRGB(120,240,120)
+                            or (fr > 0.25 and Color3.fromRGB(240,200,60) or Color3.fromRGB(240,60,60))
+                    end
+                    local warn = Config.Warnings and dd <= Config.ProximityDist
+                    local col = warn and Color3.fromRGB(255,0,0)
+                        or (t.teammate and Config.AllyColor or Config.ESPColor)
+                    c.box.BorderColor3 = col
+                    c.dist.TextColor3 = warn and col or Color3.fromRGB(255,255,255)
+                    c.name.TextColor3 = warn and col or Color3.fromRGB(255,255,255)
+                else c.holder.Visible = false end
             else c.holder.Visible = false end
         else c.holder.Visible = false end
     end
@@ -714,7 +805,7 @@ RunService:BindToRenderStep("SpectreESP", 1001, function()
     if cam then pcall(renderESP, cam) end
 end)
 
--- DRAWING ESP (skeleton, arrows, LKL)
+-- DRAWING ESP
 local hasDrawing = pcall(function() return Drawing and Drawing.new end)
 local lklEntries, arrowPool, skelPool = {}, {}, {}
 if hasDrawing then
@@ -727,19 +818,6 @@ if hasDrawing then
         local ok, t = pcall(function() return Drawing.new("Triangle") end)
         if ok and t then t.Thickness = 1; t.Filled = true; t.Visible = false; return t end
         return nil
-    end
-    local R6 = {"Head", "Torso", "Right Arm", "Left Arm", "Right Leg", "Left Leg"}
-    local function getBounds(model)
-        local minY, maxY = math.huge, -math.huge
-        for _, n in ipairs(R6) do
-            local p = model:FindFirstChild(n)
-            if p and p:IsA("BasePart") then
-                minY = math.min(minY, p.Position.Y - p.Size.Y * 0.5)
-                maxY = math.max(maxY, p.Position.Y + p.Size.Y * 0.5)
-            end
-        end
-        if minY == math.huge then return nil end
-        return minY, maxY
     end
     local function skel(model)
         local head = getRealHead(model)
@@ -790,23 +868,21 @@ if hasDrawing then
         local alive = {}
         iterateBodies(function(model)
             local hum = model:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then return end
+            if hum and hum.Health <= 0 then return end
             local owner = bodyOwnerOf(model)
             if owner == LP then return end
             local ally = isTeammate(owner)
             if ally and not Config.ShowAllies then return end
-            local hrp = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-            if not hrp then return end
-            local _, onS = cam:WorldToViewportPoint(hrp.Position)
+            local ref = getRealHead(model) or model:FindFirstChild("Torso") or model.PrimaryPart
+            if not ref then return end
+            local _, onS = cam:WorldToViewportPoint(ref.Position)
             alive[model] = true
             local e = lklEntries[model]
             if not e then
-                e = {pos = hrp.Position, at = now, name = (owner and owner.DisplayName) or model.Name}
+                e = {pos = ref.Position, at = now, name = (owner and owner.DisplayName) or model.Name}
                 lklEntries[model] = e
             end
-            e.pos = hrp.Position; e.at = now
-            local mn, mx = getBounds(model)
-            if mn then e.botY, e.topY = mn, mx end
+            e.pos = ref.Position; e.at = now
             if Config.Skeleton then e.joints = skel(model) end
             if Config.Skeleton then
                 local j = skel(model)
@@ -840,7 +916,7 @@ if hasDrawing then
             if not ar then ar = newTri(); if ar then arrowPool[model] = ar end end
             if ar then
                 if Config.OffscreenArrows and not onS then
-                    arrow(ar, cam, hrp.Position, ally and Config.AllyColor or Config.ArrowColor, vp, ctr)
+                    arrow(ar, cam, ref.Position, ally and Config.AllyColor or Config.ArrowColor, vp, ctr)
                 else ar.Visible = false end
             end
         end)
@@ -929,56 +1005,6 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-local texSaved = {}
-local texProcessed = setmetatable({}, {__mode = "k"})
-local function stripTextures()
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if not texProcessed[d] then
-            texProcessed[d] = true
-            if d:IsA("SurfaceAppearance") then
-                texSaved[d] = {sa = d:Clone(), parent = d.Parent}
-                pcall(function() d:Destroy() end)
-            elseif d:IsA("Decal") then
-                texSaved[d] = {transparency = d.Transparency}
-                pcall(function() d.Transparency = 1 end)
-            elseif d:IsA("MeshPart") then
-                local e = {}
-                if d.TextureID ~= "" then e.textureId = d.TextureID end
-                if d.Material ~= Enum.Material.SmoothPlastic then e.material = d.Material end
-                if next(e) then
-                    texSaved[d] = e
-                    if e.textureId then pcall(function() d.TextureID = "" end) end
-                    if e.material then pcall(function() d.Material = Enum.Material.SmoothPlastic end) end
-                end
-            elseif d:IsA("BasePart") and d.Material ~= Enum.Material.SmoothPlastic then
-                texSaved[d] = {material = d.Material}
-                pcall(function() d.Material = Enum.Material.SmoothPlastic end)
-            end
-        end
-    end
-end
-local function restoreTextures()
-    for obj, orig in pairs(texSaved) do
-        if orig.sa then
-            if orig.parent and orig.parent.Parent then
-                pcall(function() orig.sa:Clone().Parent = orig.parent end)
-            end
-        elseif orig.transparency ~= nil then
-            pcall(function() obj.Transparency = orig.transparency end)
-        else
-            if orig.textureId then pcall(function() obj.TextureID = orig.textureId end) end
-            if orig.material then pcall(function() obj.Material = orig.material end) end
-        end
-    end
-    table.clear(texSaved)
-    table.clear(texProcessed)
-end
-task.defer(function()
-    while task.wait(1.5) do
-        if Config.NoTextures then pcall(stripTextures) end
-    end
-end)
-
 RunService.RenderStepped:Connect(function()
     if not Config.NoWalkAnim then return end
     iterateBodies(function(model)
@@ -1004,14 +1030,6 @@ local function findVM()
                         end
                     end
                 end
-            end
-        end
-    end
-    local cam = workspace.CurrentCamera
-    if cam then
-        for _, d in ipairs(cam:GetChildren()) do
-            if d:IsA("Model") and (d.Name:find("ViewModel", 1, true) or d.Name:find("Viewmodel", 1, true)) then
-                return d
             end
         end
     end
