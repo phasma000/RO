@@ -1,9 +1,10 @@
---[[ SpectreHub UI — standalone module ]]
+--[[ SpectreHub UI — v80.1 (v76 base UI + all extra ESP/FOV/Follow/Slider fixes) ]]
 print("[SpectreUI] starting")
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local HS = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
 local CG = game:FindFirstChild("CoreGui") or LP:WaitForChild("PlayerGui")
 
@@ -23,36 +24,63 @@ local isTouch = UIS.TouchEnabled
 local isGamepad = UIS.GamepadEnabled
 local CONFIG_FILE = "SpectreHub_config.json"
 
+-- ==========================================
+-- CONFIG
+-- ==========================================
 local Config = {
-    Aimbot = true, AlwaysAim = isTouch or isGamepad, AimPart = "Head",
-    AimPriority = "Crosshair", WallCheck = true, TeamCheck = true, AutoShoot = false,
-    AimbotFOV = 250, Smoothness = 100, AimbotShowFOV = true,
-    AimbotFOVColor = Color3.fromRGB(180,220,255), AimbotFOVOffset = Vector2.new(0,0),
-    FOVMoveable = true, AimbotFollowTarget = false, SilentFollowTarget = false,
-    SilentAim = true, SilentFOV = 180, SilentWallCheck = true, SilentTeamCheck = true,
-    SilentShowFOV = true, SilentFOVColor = Color3.fromRGB(255,180,100),
-    SilentFOVOffset = Vector2.new(0,0),
+    -- Aim
+    Aimbot = true, AlwaysAim = isTouch or isGamepad,
+    AimPart = "Head", AimPriority = "Crosshair",
+    WallCheck = true, TeamCheck = true, AutoShoot = false,
+    AimbotFOV = 250, Smoothness = 100,
+    AimbotShowFOV = true,
+    AimbotFOVColor = Color3.fromRGB(180, 220, 255),
+    AimbotFOVOffset = Vector2.new(0, 0),
+    FOVMoveable = true,
+    AimbotFollowTarget = false,
+    -- Silent
+    SilentAim = true, SilentFOV = 180,
+    SilentWallCheck = true, SilentTeamCheck = true,
+    SilentShowFOV = true,
+    SilentFOVColor = Color3.fromRGB(255, 180, 100),
+    SilentFOVOffset = Vector2.new(0, 0),
+    SilentFollowTarget = false,
+    -- ESP (v76 working base + extras)
     ESP = true, ESPName = true, ESPDistance = true, ESPHealth = true, ESPWeapon = true,
-    ESPTracers = false, BoxStyle = "Full",
-    Chams = true, ChamsColor = Color3.fromRGB(255,60,60),
+    ESPTracers = false, BoxStyle = "Full", -- "Full" | "Corner"
+    Chams = true, ChamsTransparency = 0.5,
     Warnings = true, ProximityDist = 50,
-    ESPColor = Color3.fromRGB(231,80,74), AllyColor = Color3.fromRGB(86,148,240),
-    ShowAllies = false, ESPMaxDist = 250,
-    ModeStrict = true, Skeleton = false, SkeletonColor = Color3.fromRGB(255,255,255),
-    SkeletonThickness = 1, OffscreenArrows = false, ArrowColor = Color3.fromRGB(255,230,120),
-    LKL = false, LKLDuration = 4, LKLColor = Color3.fromRGB(255,200,60),
-    BulletTracers = true, TracerDuration = 1.5, BulletTracerColor = Color3.fromRGB(255,200,50),
-    SoundESP = true, SoundColor = Color3.fromRGB(120,220,255), SoundDuration = 3,
+    ESPColor = Color3.fromRGB(231, 80, 74),
+    ChamsColor = Color3.fromRGB(231, 80, 74),
+    AllyColor = Color3.fromRGB(86, 148, 240),
+    ShowAllies = false,
+    ESPMaxDist = 250,
+    ModeStrict = true,
+    -- Extra ESP
+    Skeleton = false, SkeletonColor = Color3.fromRGB(255, 255, 255), SkeletonThickness = 1,
+    OffscreenArrows = false, ArrowColor = Color3.fromRGB(255, 230, 120),
+    LKL = false, LKLDuration = 4, LKLColor = Color3.fromRGB(255, 200, 60),
+    -- Tracers / Sound
+    BulletTracers = true, TracerDuration = 1.5,
+    BulletTracerColor = Color3.fromRGB(255, 200, 50),
+    SoundESP = true, SoundColor = Color3.fromRGB(100, 255, 255),
+    SoundDuration = 1.5,
     SoundThroughFog = true,
+    -- Triggerbot
     Triggerbot = false, TriggerMode = "Hold", TriggerPart = "Head",
     TriggerFOV = 12, TriggerDelayMin = 30, TriggerDelayMax = 120, TriggerTapCooldown = 150,
+    -- Lighting / Viewmodel / Skins
     Fullbright = false, NoShadows = false, NoFog = false, NoTextures = false, NoWalkAnim = false,
-    VMNeon = false, VMNeonColor = Color3.fromRGB(120,220,255),
+    VMNeon = false, VMNeonColor = Color3.fromRGB(120, 220, 255),
     VMOffset = false, VMOffX = 0, VMOffY = 0, VMOffZ = 0,
     SkinChanger = false, SkinWeaponSel = "Auto", SkinSel = nil,
-    DeviceSpoof = true, Device = "PC", ClearTint = true, AntiAFK = true, NoRecoil = true,
-    AutoShootMethod = "remote", UIScale = 1.0, UIOpacity = 1.0,
-    AccentColor = Color3.fromRGB(0,172,255),
+    -- Misc
+    DeviceSpoof = true, Device = "PC", ClearTint = true, AntiAFK = true,
+    NoRecoil = true,
+    AutoShootMethod = "remote",
+    -- UI
+    UIScale = 1.0, UIOpacity = 1.0,
+    AccentColor = Color3.fromRGB(0, 172, 255),
 }
 _G.SpectreConfig = Config
 
@@ -80,35 +108,37 @@ do
 end
 
 local NL = {
-    bg = Color3.fromRGB(14,14,17), panel = Color3.fromRGB(20,20,24),
-    row = Color3.fromRGB(26,26,31), section = Color3.fromRGB(17,17,21),
-    accent = Config.AccentColor, stroke = Color3.fromRGB(40,42,48),
-    text = Color3.fromRGB(230,232,238), dim = Color3.fromRGB(140,145,155),
-    black = Color3.fromRGB(8,8,10),
+    bg = Color3.fromRGB(14, 14, 17), panel = Color3.fromRGB(20, 20, 24),
+    row = Color3.fromRGB(26, 26, 31), section = Color3.fromRGB(17, 17, 21),
+    accent = Config.AccentColor, stroke = Color3.fromRGB(40, 42, 48),
+    text = Color3.fromRGB(230, 232, 238), dim = Color3.fromRGB(140, 145, 155),
+    green = Color3.fromRGB(90, 200, 130), black = Color3.fromRGB(8, 8, 10),
 }
 local accentRefs = {}
 local function regAccent(inst, prop)
     inst[prop] = NL.accent
-    accentRefs[#accentRefs + 1] = {inst = inst, prop = prop}
+    accentRefs[#accentRefs + 1] = { inst = inst, prop = prop }
     return inst
 end
-local function refreshAccent(c)
-    NL.accent = c
-    for _, r in ipairs(accentRefs) do pcall(function() r.inst[r.prop] = c end) end
+local function refreshAccent(newColor)
+    NL.accent = newColor
+    for _, ref in ipairs(accentRefs) do
+        pcall(function() ref.inst[ref.prop] = newColor end)
+    end
 end
-local function corner(i, r)
-    local c = Instance.new("UICorner", i)
+local function corner(inst, r)
+    local c = Instance.new("UICorner", inst)
     c.CornerRadius = UDim.new(0, r or 6)
     return c
 end
-local function stroke(i, col, t, tr)
-    local s = Instance.new("UIStroke", i)
+local function stroke(inst, col, t, tr)
+    local s = Instance.new("UIStroke", inst)
     s.Color = col or NL.stroke
     s.Thickness = t or 1
     s.Transparency = tr or 0
     return s
 end
-local function clickOver(parent)
+local function click_overlay(parent)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(1, 0, 1, 0)
     b.BackgroundTransparency = 1
@@ -130,6 +160,9 @@ pcall(ProtectGui, ScreenGui)
 local oldSG = CG:FindFirstChild("SpectreHub")
 if oldSG and oldSG ~= ScreenGui then oldSG:Destroy(); ScreenGui.Parent = CG end
 
+-- ==========================================
+-- COLOR PICKER MODAL
+-- ==========================================
 local cmOverlay = Instance.new("TextButton")
 cmOverlay.Size = UDim2.new(1, 0, 1, 0)
 cmOverlay.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -150,7 +183,8 @@ colorModal.Visible = false
 colorModal.ZIndex = 1000
 colorModal.Active = true
 colorModal.Parent = ScreenGui
-corner(colorModal, 10); stroke(colorModal, NL.stroke, 1, 0)
+corner(colorModal, 10)
+stroke(colorModal, NL.stroke, 1, 0)
 
 local CMH = Instance.new("TextLabel")
 CMH.Size = UDim2.new(1, -50, 0, 32); CMH.Position = UDim2.new(0, 14, 0, 0)
@@ -192,7 +226,7 @@ SVDark.BorderSizePixel = 0; SVDark.ZIndex = 1003; SVDark.Parent = SV
 corner(SVDark, 6)
 local SVDarkGrad = Instance.new("UIGradient", SVDark)
 SVDarkGrad.Transparency = NumberSequence.new({
-    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0)})
+    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) })
 SVDarkGrad.Rotation = 90
 
 local SVCursor = Instance.new("Frame")
@@ -209,13 +243,13 @@ HueBar.ZIndex = 1001; HueBar.Active = true; HueBar.Parent = colorModal
 corner(HueBar, 6); stroke(HueBar, NL.stroke, 1, 0)
 local HG = Instance.new("UIGradient", HueBar)
 HG.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0/6, Color3.fromRGB(255,0,0)),
-    ColorSequenceKeypoint.new(1/6, Color3.fromRGB(255,255,0)),
-    ColorSequenceKeypoint.new(2/6, Color3.fromRGB(0,255,0)),
-    ColorSequenceKeypoint.new(3/6, Color3.fromRGB(0,255,255)),
-    ColorSequenceKeypoint.new(4/6, Color3.fromRGB(0,0,255)),
-    ColorSequenceKeypoint.new(5/6, Color3.fromRGB(255,0,255)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(255,0,0)),
+    ColorSequenceKeypoint.new(0 / 6, Color3.fromRGB(255, 0, 0)),
+    ColorSequenceKeypoint.new(1 / 6, Color3.fromRGB(255, 255, 0)),
+    ColorSequenceKeypoint.new(2 / 6, Color3.fromRGB(0, 255, 0)),
+    ColorSequenceKeypoint.new(3 / 6, Color3.fromRGB(0, 255, 255)),
+    ColorSequenceKeypoint.new(4 / 6, Color3.fromRGB(0, 0, 255)),
+    ColorSequenceKeypoint.new(5 / 6, Color3.fromRGB(255, 0, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
 })
 HG.Rotation = 90
 
@@ -232,7 +266,7 @@ HexLabel.TextColor3 = NL.text; HexLabel.TextSize = 12
 HexLabel.Font = Enum.Font.GothamBold; HexLabel.ZIndex = 1001; HexLabel.Parent = colorModal
 corner(HexLabel, 5)
 
-local cmState = {h = 0, s = 0, v = 1, callback = nil}
+local cmState = { h = 0, s = 0, v = 1, callback = nil }
 local function cmUpdate()
     SVHue.BackgroundColor3 = Color3.fromHSV(cmState.h / 360, 1, 1)
     SVCursor.Position = UDim2.new(cmState.s, 0, 1 - cmState.v, 0)
@@ -295,6 +329,9 @@ UIS.InputEnded:Connect(function(inp)
         or inp.UserInputType == Enum.UserInputType.Touch then hueDrag = false end
 end)
 
+-- ==========================================
+-- MAIN WINDOW
+-- ==========================================
 local cam0 = workspace.CurrentCamera
 local vp0 = cam0 and cam0.ViewportSize or Vector2.new(1280, 720)
 local FW = math.min(560, vp0.X - 40)
@@ -348,7 +385,7 @@ local Version = Instance.new("TextLabel")
 Version.Position = UDim2.new(0, 30, 0.5, 2)
 Version.Size = UDim2.new(0, 200, 0, 12)
 Version.BackgroundTransparency = 1
-Version.Text = "v79 · " .. MODE
+Version.Text = "v80.1 · " .. MODE
 Version.TextColor3 = NL.dim
 Version.TextSize = 9
 Version.Font = Enum.Font.Gotham
@@ -506,6 +543,9 @@ local function applyOpacity(o)
     UserPanel.BackgroundTransparency = 0.5 + (1 - o) * 0.45
 end
 
+-- ==========================================
+-- TAB / SECTION SYSTEM
+-- ==========================================
 local Tabs = {}
 local WindowFunctions = {}
 
@@ -595,9 +635,9 @@ function WindowFunctions:AddTab(TabName)
         end
     end
     if #Tabs == 0 then tabcall(true) else tabcall(false) end
-    table.insert(Tabs, {Tab, tabcall})
+    table.insert(Tabs, { Tab, tabcall })
 
-    clickOver(Btn).MouseButton1Click:Connect(function()
+    click_overlay(Btn).MouseButton1Click:Connect(function()
         for _, t in ipairs(Tabs) do t[2](t[1] == Tab) end
     end)
 
@@ -699,7 +739,7 @@ function WindowFunctions:AddTab(TabName)
                 end
             end
             setv(default)
-            clickOver(Row).MouseButton1Click:Connect(function()
+            click_overlay(Row).MouseButton1Click:Connect(function()
                 default = not default
                 setv(default)
                 cb(default)
@@ -754,7 +794,6 @@ function WindowFunctions:AddTab(TabName)
             Track.BackgroundColor3 = NL.row
             Track.BorderSizePixel = 0
             Track.ZIndex = 5
-            Track.Active = false
             Track.Parent = Row
             corner(Track, 3)
 
@@ -766,9 +805,10 @@ function WindowFunctions:AddTab(TabName)
             corner(Fill, 3)
             regAccent(Fill, "BackgroundColor3")
 
-            -- invisible button overlay so touch hits it reliably
+            -- invisible button overlay so mobile touch drags work
             local Btn = Instance.new("TextButton")
-            Btn.Size = UDim2.new(1, 0, 1, 0)
+            Btn.Size = UDim2.new(1, 0, 2, 0)
+            Btn.Position = UDim2.new(0, 0, -0.5, 0)
             Btn.BackgroundTransparency = 1
             Btn.Text = ""
             Btn.AutoButtonColor = false
@@ -962,17 +1002,154 @@ function WindowFunctions:AddTab(TabName)
 
         return sf
     end
-
     return TabF
 end
 
-local function serV(v)
+-- ==========================================
+-- FOV CIRCLES (v76 style Frames + no input blocking)
+-- ==========================================
+local function makeFOVCircle(radiusKey, colorKey, showKey, offsetKey, enabledCheck)
+    local circle = Instance.new("Frame")
+    circle.AnchorPoint = Vector2.new(0.5, 0.5)
+    circle.BackgroundTransparency = 1
+    circle.BorderSizePixel = 0
+    circle.Active = false
+    circle.ZIndex = 20
+    circle.Parent = ScreenGui
+    corner(circle, 9999)
+    local strokeObj = Instance.new("UIStroke", circle)
+    strokeObj.Thickness = 2
+    strokeObj.Transparency = 0.2
+
+    local function refresh()
+        local c = workspace.CurrentCamera
+        if c and c:IsA("Camera") then
+            local offset = Config[offsetKey]
+            circle.Position = UDim2.new(0.5, offset.X, 0.5, offset.Y)
+            local r = Config[radiusKey]
+            circle.Size = UDim2.new(0, r * 2, 0, r * 2)
+        end
+        strokeObj.Color = Config[colorKey]
+        circle.Visible = enabledCheck() and Config[showKey]
+    end
+    refresh()
+    return refresh
+end
+
+local refreshAimbotFOV = makeFOVCircle("AimbotFOV", "AimbotFOVColor", "AimbotShowFOV",
+    "AimbotFOVOffset", function() return Config.Aimbot end)
+local refreshSilentFOV = makeFOVCircle("SilentFOV", "SilentFOVColor", "SilentShowFOV",
+    "SilentFOVOffset", function() return Config.SilentAim end)
+
+-- Status labels
+local function makeStatusLabel()
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0, 240, 0, 18)
+    lbl.AnchorPoint = Vector2.new(0.5, 1)
+    lbl.BackgroundTransparency = 1
+    lbl.TextColor3 = Color3.fromRGB(200, 220, 255)
+    lbl.TextSize = 12
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextStrokeTransparency = 0.3
+    lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+    lbl.Visible = false
+    lbl.ZIndex = 30
+    lbl.Parent = ScreenGui
+    return lbl
+end
+local aimbotStatus = makeStatusLabel()
+local silentStatus = makeStatusLabel()
+_G.SpectreStatus = { aimbot = "No target", silent = "No target" }
+
+-- Global FOV drag detection: only when clicking near the ring edge!
+local fovDrag = nil
+local lastTouchPos = nil
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp or not Config.FOVMoveable then return end
+    if inp.UserInputType ~= Enum.UserInputType.Touch
+        and inp.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    local c = workspace.CurrentCamera
+    if not c or not c:IsA("Camera") then return end
+    local center = c.ViewportSize / 2
+    local p = Vector2.new(inp.Position.X, inp.Position.Y)
+    local function nearRing(offset, radius)
+        local ringCenter = center + offset
+        local dist = (p - ringCenter).Magnitude
+        return math.abs(dist - radius) <= 28
+    end
+    if Config.Aimbot and Config.AimbotShowFOV and nearRing(Config.AimbotFOVOffset, Config.AimbotFOV) then
+        fovDrag = "Aimbot"
+        lastTouchPos = p
+        return
+    end
+    if Config.SilentAim and Config.SilentShowFOV and nearRing(Config.SilentFOVOffset, Config.SilentFOV) then
+        fovDrag = "Silent"
+        lastTouchPos = p
+    end
+end)
+UIS.InputChanged:Connect(function(inp)
+    if not fovDrag then return end
+    local delta
+    if inp.UserInputType == Enum.UserInputType.MouseMovement then
+        delta = inp.Delta
+    elseif inp.UserInputType == Enum.UserInputType.Touch then
+        local cur = Vector2.new(inp.Position.X, inp.Position.Y)
+        if lastTouchPos then delta = cur - lastTouchPos end
+        lastTouchPos = cur
+    end
+    if delta and (delta.X ~= 0 or delta.Y ~= 0) then
+        local dv = Vector2.new(delta.X, delta.Y)
+        if fovDrag == "Aimbot" then
+            Config.AimbotFOVOffset = Config.AimbotFOVOffset + dv
+        else
+            Config.SilentFOVOffset = Config.SilentFOVOffset + dv
+        end
+    end
+end)
+UIS.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.Touch
+        or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        fovDrag = nil
+        lastTouchPos = nil
+    end
+end)
+
+RunService:BindToRenderStep("SpectreFOV", 999, function()
+    refreshAimbotFOV()
+    refreshSilentFOV()
+
+    local st = _G.SpectreStatus
+    if Config.AimbotFollowTarget and Config.Aimbot then
+        aimbotStatus.Text = st.aimbot
+        aimbotStatus.TextColor3 = Config.AimbotFOVColor
+        aimbotStatus.Visible = Config.AimbotShowFOV
+    else
+        aimbotStatus.Visible = false
+    end
+    aimbotStatus.Position = UDim2.new(0.5, Config.AimbotFOVOffset.X,
+        0.5, Config.AimbotFOVOffset.Y - Config.AimbotFOV - 6)
+
+    if Config.SilentFollowTarget and Config.SilentAim then
+        silentStatus.Text = st.silent
+        silentStatus.TextColor3 = Config.SilentFOVColor
+        silentStatus.Visible = Config.SilentShowFOV
+    else
+        silentStatus.Visible = false
+    end
+    silentStatus.Position = UDim2.new(0.5, Config.SilentFOVOffset.X,
+        0.5, Config.SilentFOVOffset.Y - Config.SilentFOV - 6)
+end)
+
+-- ==========================================
+-- CONFIG PERSISTENCE
+-- ==========================================
+local function serVal(v)
     local t = typeof(v)
-    if t == "Color3" then return {__t = "C3", r = v.R, g = v.G, b = v.B}
-    elseif t == "Vector2" then return {__t = "V2", x = v.X, y = v.Y}
+    if t == "Color3" then return { __t = "C3", r = v.R, g = v.G, b = v.B }
+    elseif t == "Vector2" then return { __t = "V2", x = v.X, y = v.Y }
     else return v end
 end
-local function deserV(v)
+local function deserVal(v)
     if type(v) == "table" and v.__t == "C3" then return Color3.new(v.r, v.g, v.b)
     elseif type(v) == "table" and v.__t == "V2" then return Vector2.new(v.x, v.y)
     else return v end
@@ -980,7 +1157,7 @@ end
 local function saveCfg()
     if not writefile then return end
     local out = {}
-    for k, v in pairs(Config) do out[k] = serV(v) end
+    for k, v in pairs(Config) do out[k] = serVal(v) end
     pcall(function() writefile(CONFIG_FILE, HS:JSONEncode(out)) end)
 end
 local function loadCfg()
@@ -990,7 +1167,7 @@ local function loadCfg()
     if not ok or type(data) ~= "table" then return false end
     for k, v in pairs(data) do
         if Config[k] ~= nil then
-            local ok2, val = pcall(deserV, v)
+            local ok2, val = pcall(deserVal, v)
             if ok2 then Config[k] = val end
         end
     end
@@ -1011,18 +1188,21 @@ if loadCfg() then
     applyOpacity(Config.UIOpacity)
 end
 
-local CT = WindowFunctions:AddTab("Combat")
-local CL = CT:AddSection("Aimbot", "left")
-local CR = CT:AddSection("Silent Aim", "right")
-local AL = CT:AddSection("Auto-Shoot", "left")
-local TR = CT:AddSection("Triggerbot", "right")
+-- ==========================================
+-- BUILD TABS
+-- ==========================================
+local CombatTab = WindowFunctions:AddTab("Combat")
+local CL = CombatTab:AddSection("Aimbot", "left")
+local CR = CombatTab:AddSection("Silent Aim", "right")
+local AL = CombatTab:AddSection("Auto-Shoot", "left")
+local TR = CombatTab:AddSection("Triggerbot", "right")
 
 CL:AddToggle("Enable Aimbot", Config.Aimbot, function(v) Config.Aimbot = v end)
 CL:AddToggle("Always Aim", Config.AlwaysAim, function(v) Config.AlwaysAim = v end)
 CL:AddToggle("Wall Check", Config.WallCheck, function(v) Config.WallCheck = v end)
 CL:AddToggle("Team Check", Config.TeamCheck, function(v) Config.TeamCheck = v end)
-CL:AddDropdown("Aim Part", {"Head", "Torso", "Root"}, Config.AimPart, function(v) Config.AimPart = v end)
-CL:AddDropdown("Priority", {"Crosshair", "Distance"}, Config.AimPriority, function(v) Config.AimPriority = v end)
+CL:AddDropdown("Aim Part", { "Head", "Torso", "Root" }, Config.AimPart, function(v) Config.AimPart = v end)
+CL:AddDropdown("Priority", { "Crosshair", "Distance" }, Config.AimPriority, function(v) Config.AimPriority = v end)
 CL:AddSlider("FOV Radius", 20, 800, Config.AimbotFOV, function(v) Config.AimbotFOV = v end)
 CL:AddSlider("Smoothness %", 1, 100, Config.Smoothness, function(v) Config.Smoothness = v end)
 CL:AddToggle("Show Aimbot FOV", Config.AimbotShowFOV, function(v) Config.AimbotShowFOV = v end)
@@ -1039,29 +1219,30 @@ CR:AddColorpicker("Silent FOV Color", Config.SilentFOVColor, function(v) Config.
 CR:AddToggle("Silent FOV Follows Target", Config.SilentFollowTarget, function(v) Config.SilentFollowTarget = v end)
 
 AL:AddToggle("Auto Shoot", Config.AutoShoot, function(v) Config.AutoShoot = v end)
-AL:AddDropdown("Auto Method", {"remote", "auto", "tool", "firebutton", "virtualuser", "vim"},
+AL:AddDropdown("Auto Method",
+    { "remote", "auto", "tool", "firebutton", "virtualuser", "vim" },
     Config.AutoShootMethod, function(v) Config.AutoShootMethod = v end)
 
 TR:AddToggle("Enable Triggerbot", Config.Triggerbot, function(v) Config.Triggerbot = v end)
-TR:AddDropdown("Mode", {"Hold", "Tap"}, Config.TriggerMode, function(v) Config.TriggerMode = v end)
-TR:AddDropdown("Target Part", {"Head", "Torso", "Nearest"}, Config.TriggerPart, function(v) Config.TriggerPart = v end)
+TR:AddDropdown("Mode", { "Hold", "Tap" }, Config.TriggerMode, function(v) Config.TriggerMode = v end)
+TR:AddDropdown("Target Part", { "Head", "Torso", "Nearest" }, Config.TriggerPart, function(v) Config.TriggerPart = v end)
 TR:AddSlider("Activation FOV", 2, 80, Config.TriggerFOV, function(v) Config.TriggerFOV = v end)
 TR:AddSlider("Reaction min ms", 0, 400, Config.TriggerDelayMin, function(v) Config.TriggerDelayMin = v end)
 TR:AddSlider("Reaction max ms", 0, 400, Config.TriggerDelayMax, function(v) Config.TriggerDelayMax = v end)
 TR:AddSlider("Tap Cooldown ms", 30, 1000, Config.TriggerTapCooldown, function(v) Config.TriggerTapCooldown = v end)
 
-local VT = WindowFunctions:AddTab("Visual")
-local VL = VT:AddSection("ESP", "left")
-local VR = VT:AddSection("Chams + Tracers", "right")
-local EL = VT:AddSection("Extras", "left")
-local ER = VT:AddSection("Sound ESP", "right")
+local VisualTab = WindowFunctions:AddTab("Visual")
+local VL = VisualTab:AddSection("ESP", "left")
+local VR = VisualTab:AddSection("Chams + Sound", "right")
+local EL = VisualTab:AddSection("Extras ESP", "left")
+local ER = VisualTab:AddSection("Sound ESP", "right")
 
 VL:AddToggle("ESP Boxes", Config.ESP, function(v) Config.ESP = v end)
 VL:AddToggle("Show Name", Config.ESPName, function(v) Config.ESPName = v end)
 VL:AddToggle("Show Distance", Config.ESPDistance, function(v) Config.ESPDistance = v end)
 VL:AddToggle("Show Health", Config.ESPHealth, function(v) Config.ESPHealth = v end)
 VL:AddToggle("Show Weapon", Config.ESPWeapon, function(v) Config.ESPWeapon = v end)
-VL:AddDropdown("Box Style", {"Full", "Corner"}, Config.BoxStyle, function(v) Config.BoxStyle = v end)
+VL:AddDropdown("Box Style", { "Full", "Corner" }, Config.BoxStyle, function(v) Config.BoxStyle = v end)
 VL:AddToggle("ESP Tracers", Config.ESPTracers, function(v) Config.ESPTracers = v end)
 VL:AddToggle("Show Teammates", Config.ShowAllies, function(v) Config.ShowAllies = v end)
 VL:AddToggle("Prox Warnings", Config.Warnings, function(v) Config.Warnings = v end)
@@ -1070,7 +1251,9 @@ VL:AddSlider("Max Dist", 10, 500, Config.ESPMaxDist, function(v) Config.ESPMaxDi
 VL:AddColorpicker("ESP Color", Config.ESPColor, function(v) Config.ESPColor = v end)
 VL:AddColorpicker("Ally Color", Config.AllyColor, function(v) Config.AllyColor = v end)
 
-VR:AddToggle("Neon Chams", Config.Chams, function(v) Config.Chams = v end)
+VR:AddToggle("Chams", Config.Chams, function(v) Config.Chams = v end)
+VR:AddSlider("Chams Opacity %", 0, 100, math.floor(Config.ChamsTransparency * 100),
+    function(v) Config.ChamsTransparency = v / 100 end)
 VR:AddColorpicker("Chams Color", Config.ChamsColor, function(v) Config.ChamsColor = v end)
 VR:AddToggle("Bullet Tracers", Config.BulletTracers, function(v) Config.BulletTracers = v end)
 VR:AddColorpicker("Tracer Color", Config.BulletTracerColor, function(v) Config.BulletTracerColor = v end)
@@ -1086,18 +1269,18 @@ EL:AddSlider("LKL Duration s", 1, 10, Config.LKLDuration, function(v) Config.LKL
 
 ER:AddToggle("Sound ESP", Config.SoundESP, function(v) Config.SoundESP = v end)
 ER:AddColorpicker("Sound Color", Config.SoundColor, function(v) Config.SoundColor = v end)
-ER:AddSlider("Sound Duration s", 1, 10, Config.SoundDuration, function(v) Config.SoundDuration = v end)
+ER:AddSlider("Sound Duration s", 1, 10, math.floor(Config.SoundDuration), function(v) Config.SoundDuration = v end)
 ER:AddToggle("Include Fog-Muted", Config.SoundThroughFog, function(v) Config.SoundThroughFog = v end)
 
-local MT = WindowFunctions:AddTab("Misc")
-local ML = MT:AddSection("Mode", "left")
-local MR = MT:AddSection("Session", "right")
-local LLT = MT:AddSection("Lighting", "left")
-local VMR = MT:AddSection("Viewmodel", "right")
+local MiscTab = WindowFunctions:AddTab("Misc")
+local ML = MiscTab:AddSection("Mode", "left")
+local MR = MiscTab:AddSection("Session", "right")
+local LLT = MiscTab:AddSection("Lighting", "left")
+local VMR = MiscTab:AddSection("Viewmodel", "right")
 
 ML:AddToggle("Strict Ranked ESP", Config.ModeStrict, function(v) Config.ModeStrict = v end)
 ML:AddToggle("Device Spoofer", Config.DeviceSpoof, function(v) Config.DeviceSpoof = v end)
-ML:AddDropdown("Device", {"PC", "Mobile", "Console"}, Config.Device, function(v) Config.Device = v end)
+ML:AddDropdown("Device", { "PC", "Mobile", "Console" }, Config.Device, function(v) Config.Device = v end)
 ML:AddToggle("Clear Fog / Tint", Config.ClearTint, function(v) Config.ClearTint = v end)
 ML:AddToggle("No Recoil", Config.NoRecoil, function(v) Config.NoRecoil = v end)
 MR:AddToggle("Anti-AFK", Config.AntiAFK, function(v) Config.AntiAFK = v end)
@@ -1119,10 +1302,10 @@ local SKT = WindowFunctions:AddTab("Skins")
 local SKL = SKT:AddSection("Skin Changer", "left")
 SKL:AddToggle("Enable Skin Changer", Config.SkinChanger, function(v) Config.SkinChanger = v end)
 SKL:AddDropdown("Weapon",
-    {"Auto", "M590A1", "AK12", "C9VIPER", "MP7", "R4C", "F2", "KRV12", "P57", "P12", "SHIELD", "SMG12", "M4"},
+    { "Auto", "M590A1", "AK12", "C9VIPER", "MP7", "R4C", "F2", "KRV12", "P57", "P12", "SHIELD", "SMG12", "M4" },
     Config.SkinWeaponSel, function(v) Config.SkinWeaponSel = v end)
 do
-    local names = {"None"}
+    local names = { "None" }
     local WS = game:GetService("ReplicatedStorage"):FindFirstChild("Lobby")
     if WS then
         local ok, mod = pcall(function()
