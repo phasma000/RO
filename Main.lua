@@ -1,11 +1,13 @@
---[[ SpectreHub Main — v80.1
-  - Restores v76 working ESP (Frame boxes, Highlight chams, FogNoise Sound ESP)
-  - Adds: Weapon ESP, Corner box style, Tracers, Skeleton, Off-screen arrows, LKL,
-    Ally colors/Show All, Rules.Health/Head, Viewmodel chams/offset, Skins, Lighting,
-    Triggerbot, FOV follow target, nil-safe everything
+--[[ SpectreHub Main — v80.2
+  Key fixes:
+   - Removed ESPMaxDist gate (was hiding distant enemies)
+   - Aggressive workspace scan for BodyIndex models (folder often nil)
+   - Thicker 2px box border for mobile visibility
+   - Diagnostic print showing folder/tracked/targets count
+   - All extras retained (weapon, box style, tracers, skeleton, arrows, LKL, sound)
 ]]
 
-print("[SpectreMain] starting")
+print("[SpectreMain] v80.2 starting")
 
 local UI_URL = "https://raw.githubusercontent.com/phasma000/RO/refs/heads/main/ui.lua"
 
@@ -50,6 +52,7 @@ end)
 pcall(function()
     if CombatFolder then Rules = require(CombatFolder:WaitForChild("Rules", 2)) end
 end)
+print("[SpectreMain] BodyIndex=" .. tostring(BodyIndex ~= nil) .. " Rules=" .. tostring(Rules ~= nil))
 
 local isTouch = UIS.TouchEnabled
 local isGamepad = UIS.GamepadEnabled
@@ -57,7 +60,7 @@ local MODE = (_G.SpectreUI and _G.SpectreUI.mode) or "FFA"
 local function isRanked() return MODE == "Ranked" end
 
 -- ==========================================
--- TEAM DETECTION (OVSide / OV_T1 / OV_T2 + TeamId fallback)
+-- TEAM DETECTION
 -- ==========================================
 local teamCache = {}
 local function getTeamSet(side)
@@ -110,11 +113,12 @@ local function isTeammate(player)
 end
 
 -- ==========================================
--- CORE HELPERS (nil-safe)
+-- CORE HELPERS
 -- ==========================================
 local SoftMaterials = {
-    [Enum.Material.Wood] = true, [Enum.Material.WoodPlanks] = true, [Enum.Material.Plaster] = true,
-    [Enum.Material.Cardboard] = true, [Enum.Material.Fabric] = true, [Enum.Material.Carpet] = true,
+    [Enum.Material.Wood] = true, [Enum.Material.WoodPlanks] = true,
+    [Enum.Material.Plaster] = true, [Enum.Material.Cardboard] = true,
+    [Enum.Material.Fabric] = true, [Enum.Material.Carpet] = true,
     [Enum.Material.Leather] = true, [Enum.Material.Glass] = true
 }
 
@@ -133,7 +137,7 @@ local function getRealHead(model)
     end
     local hn = model:GetAttribute("HN")
     if hn then
-        local h = model:FindFirstChild(hn, true)
+        local h = model:FindFirstChild(hn)
         if h and h:IsA("BasePart") then return h end
     end
     return model:FindFirstChild("Head")
@@ -187,7 +191,7 @@ local function is_finite_v3(v)
 end
 
 -- ==========================================
--- MODULES / TRACKED MODELS / BODY INDEX
+-- MODELS
 -- ==========================================
 local function canonical_uid(model)
     if not model then return nil end
@@ -196,7 +200,7 @@ local function canonical_uid(model)
         if okI and type(id) == "number" and id > 0 then return id end
     end
     local attr = model:GetAttribute("UserId")
-    return type(attr) == "number" and attr or nil
+    return type(attr) == "number" and attr > 0 and attr or nil
 end
 
 local trackedModels = {}
@@ -229,6 +233,30 @@ local function bodyOwnerOf(model)
     return nil
 end
 
+-- AGGRESSIVE workspace scan for BodyIndex models (folder is often nil)
+local function scanForBodies()
+    local found = 0
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("Model") then
+            if not trackedModels[d] then
+                local uid = canonical_uid(d)
+                if uid and uid > 0 then
+                    trackedModels[d] = true
+                    found = found + 1
+                end
+            end
+        end
+    end
+    return found
+end
+
+task.defer(function()
+    task.wait(1)
+    while task.wait(2) do
+        pcall(scanForBodies)
+    end
+end)
+
 local function getModelForUser(uid)
     local folder = getBodyFolder()
     if folder then
@@ -250,7 +278,7 @@ end
 local function plausible_pos(cam, p)
     if not cam or not is_finite_v3(p) then return false end
     local c = cam.CFrame.Position
-    return (p - c).Magnitude < 1500 and math.abs(p.Y - c.Y) < 300
+    return (p - c).Magnitude < 2000 and math.abs(p.Y - c.Y) < 400
 end
 
 local function getAimPoint(model, partName)
@@ -269,7 +297,7 @@ local function getAimPoint(model, partName)
 end
 
 -- ==========================================
--- FOG DB + SOUND ESP (v76 working FogNoise + FogUpdate)
+-- FOG DB + SOUND
 -- ==========================================
 local FogDB, SoundRings = {}, {}
 local sound_counter = 0
@@ -345,7 +373,7 @@ task.defer(function()
 end)
 
 -- ==========================================
--- TARGET LIST (v76 sources + BodyIndex)
+-- TARGET LIST
 -- ==========================================
 local function get_targets(allow_fog)
     local cam = getCam()
@@ -357,7 +385,6 @@ local function get_targets(allow_fog)
         if model and not model:IsDescendantOf(workspace) then model = nil end
         local hum = model and model:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health <= 0 then return end
-
         local aim
         if model then
             aim = getAimPoint(model, Config.AimPart)
@@ -381,7 +408,7 @@ local function get_targets(allow_fog)
         end
     end
 
-    -- 1. Tracked models
+    -- 1. Tracked models (includes scan)
     for m in pairs(trackedModels) do
         if m:IsA("Model") then
             local uid = canonical_uid(m)
@@ -402,7 +429,7 @@ local function get_targets(allow_fog)
             end
         end
     end
-    -- 3. Players characters
+    -- 3. Players
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP then
             add(p.UserId, getModelForUser(p.UserId) or p.Character, p, false)
@@ -518,7 +545,6 @@ task.defer(function()
     end
     if hookfunction then old_fire = hookfunction(ShotLine.fire, wrapped)
     else old_fire = ShotLine.fire; ShotLine.fire = wrapped end
-    print("[SpectreMain] ShotLine hooked")
 end)
 
 task.defer(function()
@@ -545,34 +571,29 @@ task.defer(function()
 end)
 
 -- DEVICE / TINT / ANTIAFK
-local function applyDevice()
-    task.defer(function()
-        pcall(function()
-            LP:SetAttribute("Platform", Config.Device)
-            local Combat = RS:FindFirstChild("Combat")
-            if Combat then
-                local DeviceRemote = Combat:FindFirstChild("BhZa9UETwm")
-                if DeviceRemote and DeviceRemote:IsA("RemoteEvent") then
-                    local osStr = Config.Device == "PC" and "Windows"
-                        or (Config.Device == "Mobile" and "Android" or "Xbox")
-                    DeviceRemote:FireServer("Device", Config.Device, osStr)
+task.defer(function()
+    while task.wait(5) do
+        if Config.DeviceSpoof then
+            pcall(function()
+                LP:SetAttribute("Platform", Config.Device)
+                local Combat = RS:FindFirstChild("Combat")
+                if Combat then
+                    local dr = Combat:FindFirstChild("BhZa9UETwm")
+                    if dr and dr:IsA("RemoteEvent") then
+                        local osStr = Config.Device == "PC" and "Windows"
+                            or (Config.Device == "Mobile" and "Android" or "Xbox")
+                        dr:FireServer("Device", Config.Device, osStr)
+                    end
                 end
-            end
-        end)
-    end)
-end
-task.defer(function() while task.wait(5) do if Config.DeviceSpoof then applyDevice() end end end)
+            end)
+        end
+    end
+end)
 task.defer(function()
     while task.wait(1) do
         if Config.ClearTint then
             pcall(function()
                 Lighting.FogEnd = 100000; Lighting.FogStart = 0
-                local cam = workspace.CurrentCamera
-                if cam then
-                    for _, v in ipairs(cam:GetChildren()) do
-                        if v:IsA("ColorCorrectionEffect") or v:IsA("BlurEffect") then v:Destroy() end
-                    end
-                end
                 for _, v in ipairs(Lighting:GetChildren()) do
                     if v:IsA("ColorCorrectionEffect") or v:IsA("BlurEffect") then v:Destroy() end
                 end
@@ -588,7 +609,7 @@ LP.Idled:Connect(function()
 end)
 
 -- ==========================================
--- ESP + CHAMS + LKL + SKELETON + ARROWS (v76 working base + extras)
+-- ESP GUI
 -- ==========================================
 local ScreenGuiESP = Instance.new("ScreenGui")
 ScreenGuiESP.Name = "SpectreHub_ESP"
@@ -681,11 +702,11 @@ local function createESP(uid)
     holder.Parent = espFolder
 
     local box = Instance.new("Frame")
-    box.BackgroundTransparency = 0.8
-    box.BorderSizePixel = 1
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = 2
+    box.BorderColor3 = Config.ESPColor
     box.Parent = holder
 
-    -- 8 corner lines for Corner style
     local corners = {}
     for i = 1, 8 do
         local cf = Instance.new("Frame")
@@ -740,12 +761,11 @@ local function createESP(uid)
     hp.BorderSizePixel = 0
     hp.Parent = hpBg
 
-    -- Tracer line (Frame rotated)
     local tracer = Instance.new("Frame")
     tracer.AnchorPoint = Vector2.new(0, 0.5)
     tracer.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     tracer.BorderSizePixel = 0
-    tracer.Height = 1
+    tracer.Size = UDim2.new(0, 1, 0, 1)
     tracer.ZIndex = 4
     tracer.Visible = false
     tracer.Parent = espFolder
@@ -770,8 +790,9 @@ local function createLKL(uid)
     holder.Parent = espFolder
 
     local box = Instance.new("Frame")
-    box.BackgroundTransparency = 0.8
-    box.BorderSizePixel = 1
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = 2
+    box.BorderColor3 = Config.LKLColor
     box.Parent = holder
 
     local name = Instance.new("TextLabel")
@@ -822,13 +843,9 @@ local function drawArrow(uid, worldPos, color, vp, center)
     end
     if not ar then return end
     local sp = workspace.CurrentCamera:WorldToViewportPoint(worldPos)
-    if sp.Z <= 0 then
-        ar.Visible = false
-        return
-    end
+    if sp.Z <= 0 then ar.Visible = false; return end
     if sp.X > 0 and sp.X < vp.X and sp.Y > 0 and sp.Y < vp.Y then
-        ar.Visible = false
-        return
+        ar.Visible = false; return
     end
     local dir = Vector2.new(sp.X, sp.Y) - center
     local dx, dy = dir.X, dir.Y
@@ -853,14 +870,11 @@ local function updateTracerFrame(tracer, vp, targetX, targetY, color)
     local dx = targetX - fromX
     local dy = targetY - fromY
     local len = math.sqrt(dx * dx + dy * dy)
-    if len < 1 then
-        tracer.Visible = false
-        return
-    end
+    if len < 1 then tracer.Visible = false; return end
     tracer.Visible = true
     tracer.BackgroundColor3 = color
     tracer.Position = UDim2.fromOffset(fromX, fromY)
-    tracer.Size = UDim2.new(0, len, 0, 1)
+    tracer.Size = UDim2.new(0, len, 0, 2)
     tracer.Rotation = math.deg(math.atan2(dy, dx))
 end
 
@@ -881,7 +895,7 @@ local function renderESP(cam)
         local c = espCache[t.uid]
         c.lastSeen = tick()
 
-        -- CHAMS (v76 Highlight — works even if ESP boxes off)
+        -- CHAMS (independent of ESP toggle)
         if c.cham then
             if has_model and Config.Chams then
                 c.cham.Enabled = true
@@ -893,16 +907,14 @@ local function renderESP(cam)
             end
         end
 
-        -- LKL record while visible
+        -- LKL recording while visible
         if has_model then
             local rootPart = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
             local headPart = getRealHead(model)
             if rootPart and headPart then
                 local hum = model:FindFirstChildOfClass("Humanoid")
                 local hpFrac = 1
-                if hum then
-                    hpFrac = math.clamp(hum.Health / getMaxHealth(hum), 0, 1)
-                end
+                if hum then hpFrac = math.clamp(hum.Health / getMaxHealth(hum), 0, 1) end
                 local minY, maxY = bodyBounds(model)
                 local e = lklEntries[t.uid]
                 if not e then
@@ -912,20 +924,17 @@ local function renderESP(cam)
                 e.pos = rootPart.Position
                 e.at = now
                 e.hpFrac = hpFrac
-                if minY then
-                    e.botY = minY
-                    e.topY = maxY
-                end
+                if minY then e.botY = minY; e.topY = maxY end
                 if Config.Skeleton then e.joints = skeletonJoints(model) end
                 e.teammate = t.teammate
             end
         end
 
+        -- ESP box gating
         if not Config.ESP or (ranked and Config.ModeStrict and not has_model) then
             c.holder.Visible = false
             if c.tracer then c.tracer.Visible = false end
             c.hpBg.Visible = false
-            if c.cham then c.cham.Enabled = false end
             continue
         end
         if not model then
@@ -942,12 +951,8 @@ local function renderESP(cam)
             continue
         end
 
+        -- NO ESPMaxDist gate — show all visible enemies
         local dd = math.floor((cam.CFrame.Position - root.Position).Magnitude / SPM)
-        if dd > Config.ESPMaxDist then
-            c.holder.Visible = false
-            if c.tracer then c.tracer.Visible = false end
-            continue
-        end
 
         local headHeight = head.Position.Y - root.Position.Y
         if headHeight < 0.3 or headHeight > 4 then
@@ -960,12 +965,13 @@ local function renderESP(cam)
         local spTop, onTop = cam:WorldToViewportPoint(topWorld)
         local spBot, onBot = cam:WorldToViewportPoint(botWorld)
 
-        if onTop and onBot and spTop.Z > 0 and spBot.Z > 0 then
+        -- More permissive: check Z only, use coords directly (onTop may be false near edges)
+        if spTop.Z > 0 and spBot.Z > 0 then
             local h = math.abs(spTop.Y - spBot.Y)
             local w = h * 0.55
             local x, y = spTop.X - w / 2, spTop.Y
-            local onscreen = x + w > 0 and x < v.X and y + h > 0 and y < v.Y
-            if onscreen then
+            local onscreen = x + w > -50 and x < v.X + 50 and y + h > -50 and y < v.Y + 50
+            if onscreen and h >= 4 then
                 c.holder.Visible = true
                 c.holder.Position = UDim2.new(0, x, 0, y)
                 c.holder.Size = UDim2.new(0, w, 0, h)
@@ -974,7 +980,7 @@ local function renderESP(cam)
                 local warn = Config.Warnings and dd <= Config.ProximityDist
                 local col = warn and Color3.fromRGB(255, 0, 0) or baseCol
 
-                -- Box Style
+                -- Box style
                 if Config.BoxStyle == "Corner" then
                     c.box.Visible = false
                     local cl = math.min(w, h) * 0.25
@@ -1001,7 +1007,7 @@ local function renderESP(cam)
                     end
                     c.box.Visible = true
                     c.box.Size = UDim2.new(1, 0, 1, 0)
-                    c.box.BackgroundColor3 = col
+                    c.box.BackgroundTransparency = 1
                     c.box.BorderColor3 = col
                 end
 
@@ -1033,7 +1039,6 @@ local function renderESP(cam)
                     c.tracer.Visible = false
                 end
 
-                -- Skeleton (Drawing)
                 if Config.Skeleton and hasDrawing then
                     local joints = skeletonJoints(model)
                     local lines = c.skelLines
@@ -1052,9 +1057,7 @@ local function renderESP(cam)
                                     ln.Color = col
                                     ln.Thickness = Config.SkeletonThickness
                                     ln.Visible = true
-                                else
-                                    ln.Visible = false
-                                end
+                                else ln.Visible = false end
                             end
                         end
                         for i = #joints + 1, #lines do
@@ -1078,11 +1081,10 @@ local function renderESP(cam)
         end
     end
 
-    -- Cleanup ESP cache for missing uids
+    -- Cleanup
     for uid, c in pairs(espCache) do
         if not activeUIDs[uid] then
-            if tick() - c.lastSeen > 1 then
-                destroyESP(uid)
+            if tick() - c.lastSeen > 1 then destroyESP(uid)
             else
                 c.holder.Visible = false
                 if c.tracer then c.tracer.Visible = false end
@@ -1092,7 +1094,7 @@ local function renderESP(cam)
         end
     end
 
-    -- LKL (Last Known Location) + Offscreen arrows
+    -- LKL rendering
     for uid, e in pairs(lklEntries) do
         local seenNow = activeUIDs[uid]
         local age = now - e.at
@@ -1110,7 +1112,6 @@ local function renderESP(cam)
                 lk.holder.Position = UDim2.new(0, x, 0, y)
                 lk.holder.Size = UDim2.new(0, w, 0, h)
                 lk.box.Size = UDim2.new(1, 0, 1, 0)
-                lk.box.BackgroundColor3 = Config.LKLColor
                 lk.box.BorderColor3 = Config.LKLColor
                 lk.name.Visible = Config.ESPName
                 lk.name.Text = string.format("%s %.0fs", e.name or "?", age)
@@ -1121,48 +1122,16 @@ local function renderESP(cam)
                 lk.hpBg.Visible = Config.ESPHealth
                 lk.hp.Size = UDim2.new(1, 0, e.hpFrac or 1, 0)
                 lk.hp.BackgroundColor3 = Config.LKLColor
-
-                if Config.Skeleton and e.joints and hasDrawing then
-                    local lines = lk.skelLines
-                    while #lines < #e.joints do
-                        lines[#lines + 1] = newDrawing("Line", { Thickness = Config.SkeletonThickness, Visible = false })
-                    end
-                    for i = 1, #e.joints do
-                        local ln = lines[i]
-                        if ln then
-                            local a = cam:WorldToViewportPoint(e.joints[i][1])
-                            local b = cam:WorldToViewportPoint(e.joints[i][2])
-                            if a.Z > 0 or b.Z > 0 then
-                                ln.From = Vector2.new(a.X, a.Y)
-                                ln.To = Vector2.new(b.X, b.Y)
-                                ln.Color = Config.LKLColor
-                                ln.Thickness = Config.SkeletonThickness
-                                ln.Visible = true
-                            else
-                                ln.Visible = false
-                            end
-                        end
-                    end
-                else
-                    for _, ln in ipairs(lk.skelLines) do ln.Visible = false end
-                end
             else
                 lk.holder.Visible = false
-                for _, ln in ipairs(lk.skelLines) do ln.Visible = false end
             end
         else
             local lk = lklCache[uid]
-            if lk then
-                lk.holder.Visible = false
-                for _, ln in ipairs(lk.skelLines) do ln.Visible = false end
-            end
-            if expired then
-                lklEntries[uid] = nil
-                destroyESP(uid)
-            end
+            if lk then lk.holder.Visible = false end
+            if expired then lklEntries[uid] = nil end
         end
 
-        -- Offscreen arrows (live or LKL)
+        -- Offscreen arrows
         if Config.OffscreenArrows and hasDrawing and e.pos then
             local isOff = false
             if seenNow then
@@ -1205,8 +1174,22 @@ RunService:BindToRenderStep("SpectreESP", 1001, function()
     pcall(renderESP, cam)
 end)
 
+-- Diag print
+task.defer(function()
+    while task.wait(3) do
+        local folder = getBodyFolder()
+        local folderCount = folder and #folder:GetChildren() or 0
+        local tracked = 0
+        for _ in pairs(trackedModels) do tracked = tracked + 1 end
+        local targets = filter_team(get_targets(true), false)
+        print(string.format("[SpectreMain] folder=%d tracked=%d targets=%d esp=%s chams=%s",
+            folderCount, tracked, #targets,
+            tostring(Config.ESP), tostring(Config.Chams)))
+    end
+end)
+
 -- ==========================================
--- SOUND ESP RENDER (v76 exact working)
+-- SOUND ESP RENDER
 -- ==========================================
 RunService:BindToRenderStep("SpectreSound", 1002, function()
     local cam = getCam()
@@ -1246,7 +1229,7 @@ RunService:BindToRenderStep("SpectreSound", 1002, function()
 end)
 
 -- ==========================================
--- AIMBOT + SILENT + FOV FOLLOW
+-- AIMBOT + SILENT
 -- ==========================================
 local function getClosestTarget(cam)
     if not cam then return nil end
@@ -1258,10 +1241,8 @@ local function getClosestTarget(cam)
         if on and sp.Z > 0 then
             local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
             local losOk = true
-            if Config.WallCheck then
-                if t.model then
-                    losOk = hasLineOfSight(cam, t.aim, t.model)
-                end
+            if Config.WallCheck and t.model then
+                losOk = hasLineOfSight(cam, t.aim, t.model)
             end
             if d <= Config.AimbotFOV and losOk then
                 local score = d
@@ -1440,7 +1421,7 @@ RunService:BindToRenderStep("SpectreAimbot", Enum.RenderPriority.Camera.Value + 
     local cam = getCam()
     if not cam then return end
 
-    -- FOV Follow Target update (for UI)
+    -- FOV Follow Target
     if Config.AimbotFollowTarget or Config.SilentFollowTarget then
         local followT = getClosestTarget(cam)
         local center = cam.ViewportSize / 2
@@ -1500,7 +1481,6 @@ local function trigger_release()
     trigHeld = false
     if not isTouch then pcall(mouse1release) end
 end
-
 local function findTriggerTarget()
     local cam = getCam()
     if not cam then return nil end
@@ -1525,7 +1505,6 @@ local function findTriggerTarget()
     end
     return best
 end
-
 RunService:BindToRenderStep("SpectreTrigger", Enum.RenderPriority.Input.Value + 2, function()
     if not Config.Triggerbot or UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
         trigger_release()
@@ -1557,7 +1536,7 @@ RunService:BindToRenderStep("SpectreTrigger", Enum.RenderPriority.Input.Value + 
 end)
 
 -- ==========================================
--- VIEWMODEL NEON + OFFSET
+-- VIEWMODEL
 -- ==========================================
 local vmNeonSaved = {}
 local function findViewmodel(weaponPrefix)
@@ -1594,7 +1573,6 @@ local function findViewmodel(weaponPrefix)
     end
     return nil
 end
-
 local function restoreVmNeon(model)
     local saved = vmNeonSaved[model]
     if not saved then return end
@@ -1605,7 +1583,6 @@ local function restoreVmNeon(model)
     end
     vmNeonSaved[model] = nil
 end
-
 task.defer(function()
     while task.wait(0.3) do
         if Config.VMNeon then
@@ -1646,7 +1623,6 @@ local function findVmRoot(vm, weaponPrefix)
     end
     return vm.PrimaryPart
 end
-
 RunService:BindToRenderStep("SpectreVMOff", Enum.RenderPriority.Last.Value + 2, function()
     if not Config.VMOffset then
         if vmOffApplied and vmOffBase and vmOffRoot and vmOffRoot.Parent then
@@ -1802,7 +1778,7 @@ task.defer(function()
 end)
 
 -- ==========================================
--- LIGHTING / NO TEXTURES / NO WALK ANIM
+-- LIGHTING / TEXTURES / WALK ANIM
 -- ==========================================
 local savedL = { done = false }
 local function storeL()
@@ -1914,4 +1890,4 @@ task.defer(function()
     end
 end)
 
-print("[SpectreMain] loaded. mode=" .. MODE .. " Drawing=" .. tostring(hasDrawing))
+print("[SpectreMain] v80.2 loaded. mode=" .. MODE .. " Drawing=" .. tostring(hasDrawing))
